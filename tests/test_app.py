@@ -1,0 +1,97 @@
+"""UI tests for the generation settings sidebar. The LLM is mocked: no network calls."""
+
+from unittest.mock import MagicMock, patch
+
+import httpx2
+import pytest
+import streamlit as st
+from openai import BadRequestError
+from streamlit.testing.v1 import AppTest
+
+from src.config import MAX_TOKENS, MIN_MAX_TOKENS, MODEL, MODELS, TEMPERATURE
+from src.llm import AnalysisRun, GenerationSettings, TokenUsage
+from src.schemas import Analysis
+
+JOB_TEXT = "We are hiring a backend engineer with Python and Docker experience. " * 5
+
+ANALYSIS = Analysis(
+    is_valid_input=True,
+    summary="A backend role.",
+    highlights=[],
+    key_skills=["Python"],
+    interview_topics=[],
+    study_plan=[],
+    interview_questions=[],
+)
+
+
+@pytest.fixture(autouse=True)
+def clear_cached_client():
+    # app.py caches the OpenAI client with st.cache_resource; reset it between tests.
+    st.cache_resource.clear()
+
+
+def fake_analyse(client, text, model, temperature, max_tokens):
+    settings = GenerationSettings(model=model, temperature=temperature, max_tokens=max_tokens)
+    usage = TokenUsage(prompt_tokens=1200, completion_tokens=800, total_tokens=2000)
+    return AnalysisRun(analysis=ANALYSIS, settings=settings, usage=usage)
+
+
+def run_app() -> AppTest:
+    return AppTest.from_file("../app.py", default_timeout=10).run()
+
+
+def submit(at: AppTest) -> None:
+    at.text_area[0].set_value(JOB_TEXT)
+    at.button[0].click().run()
+
+
+def test_sidebar_shows_defaults():
+    at = run_app()
+    assert not at.exception
+    assert at.sidebar.radio(key="model").options == MODELS
+    assert at.sidebar.radio(key="model").value == MODEL
+    assert at.sidebar.slider(key="temperature").value == TEMPERATURE
+    assert at.sidebar.number_input(key="max_tokens").value == MAX_TOKENS
+    assert at.sidebar.number_input(key="max_tokens").min == MIN_MAX_TOKENS
+
+
+def test_settings_are_passed_to_analyse_and_shown_below_result():
+    with (
+        patch("src.llm.make_client", return_value=MagicMock()),
+        patch("src.llm.analyse", side_effect=fake_analyse) as mock_analyse,
+    ):
+        at = run_app()
+        at.sidebar.radio(key="model").set_value(MODELS[1])
+        at.sidebar.slider(key="temperature").set_value(0.6)
+        at.sidebar.number_input(key="max_tokens").set_value(3000)
+        submit(at)
+
+    assert not at.exception
+    kwargs = mock_analyse.call_args.kwargs
+    assert kwargs == {"model": MODELS[1], "temperature": 0.6, "max_tokens": 3000}
+    run_info = at.caption[-1].value
+    assert MODELS[1] in run_info
+    assert "temperature 0.60" in run_info
+    assert "2,000 tokens" in run_info
+
+
+def test_rejected_parameter_shows_warning_instead_of_crashing():
+    request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    error = BadRequestError(
+        "temperature is not supported with this model",
+        response=httpx2.Response(400, request=request),
+        body={"param": "temperature"},
+    )
+    client = MagicMock()
+    client.chat.completions.parse.side_effect = error
+
+    # Patch only the client so the real analyse() turns the 400 into a warning.
+    with patch("src.llm.make_client", return_value=client):
+        at = run_app()
+        submit(at)
+
+    assert not at.exception
+    assert not at.error
+    assert at.warning
+    assert "temperature" in at.warning[0].value

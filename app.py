@@ -3,9 +3,21 @@
 import streamlit as st
 from annotated_text import annotated_text
 
-from src.config import LABEL_COLOURS, MAX_INPUT_CHARS, MIN_INPUT_CHARS
+from src.config import (
+    LABEL_COLOURS,
+    MAX_INPUT_CHARS,
+    MAX_MAX_TOKENS,
+    MAX_TEMPERATURE,
+    MAX_TOKENS,
+    MIN_INPUT_CHARS,
+    MIN_MAX_TOKENS,
+    MIN_TEMPERATURE,
+    MODEL,
+    MODELS,
+    TEMPERATURE,
+)
 from src.highlight import build_segments, split_lines
-from src.llm import analyse, make_client
+from src.llm import ParameterRejectedError, analyse, make_client
 
 st.set_page_config(page_title="Job Description Analyser", page_icon="💼", layout="wide")
 
@@ -21,8 +33,35 @@ st.caption(
     "plus key skills, likely interview topics, a study plan and practice questions."
 )
 
-if "result" not in st.session_state:
-    st.session_state.result = None
+with st.sidebar:
+    st.header("Generation settings")
+    model = st.radio(
+        "Model",
+        MODELS,
+        index=MODELS.index(MODEL) if MODEL in MODELS else 0,
+        key="model",
+    )
+    temperature = st.slider(
+        "Temperature",
+        min_value=MIN_TEMPERATURE,
+        max_value=MAX_TEMPERATURE,
+        value=min(max(TEMPERATURE, MIN_TEMPERATURE), MAX_TEMPERATURE),
+        step=0.05,
+        help="Lower values give more consistent, focused answers.",
+        key="temperature",
+    )
+    max_tokens = st.number_input(
+        "Max tokens",
+        min_value=MIN_MAX_TOKENS,
+        max_value=MAX_MAX_TOKENS,
+        value=MAX_TOKENS,
+        step=500,
+        help=f"At least {MIN_MAX_TOKENS:,} so the structured result isn't cut off.",
+        key="max_tokens",
+    )
+
+if "run" not in st.session_state:
+    st.session_state.run = None
     st.session_state.text = ""
 
 text = st.text_area(
@@ -38,14 +77,29 @@ if st.button("Analyse", type="primary"):
     else:
         try:
             with st.spinner("Analysing the job description..."):
-                st.session_state.result = analyse(get_client(), text)
+                st.session_state.run = analyse(
+                    get_client(),
+                    text,
+                    model=model,
+                    temperature=temperature,
+                    max_tokens=int(max_tokens),
+                )
                 st.session_state.text = text
+        except ParameterRejectedError as error:
+            st.session_state.run = None
+            st.warning(
+                f"`{error.model}` doesn't accept the current **{error.parameter}** setting. "
+                "Change it in the sidebar or pick another model, then try again.\n\n"
+                f"Details: {error.detail}",
+                title="Setting not supported",
+            )
         except Exception as error:  # shown to the user instead of a traceback
-            st.session_state.result = None
+            st.session_state.run = None
             st.error(f"Something went wrong: {error}")
 
-result = st.session_state.result
-if result is not None:
+run = st.session_state.run
+if run is not None:
+    result = run.analysis
     if not result.is_valid_input:
         st.warning(result.summary)
     else:
@@ -113,3 +167,15 @@ if result is not None:
                     st.caption(f"Topic: {item.topic}")
             else:
                 st.info("No interview questions returned.")
+
+    settings = run.settings
+    usage = (
+        f"{run.usage.total_tokens:,} tokens "
+        f"({run.usage.prompt_tokens:,} prompt + {run.usage.completion_tokens:,} completion)"
+        if run.usage is not None
+        else "token usage not reported"
+    )
+    st.caption(
+        f":material/info: Model `{settings.model}` · temperature {settings.temperature:.2f} · "
+        f"{usage}"
+    )
