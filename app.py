@@ -69,7 +69,7 @@ if result is not None:
         )
 
         with tab_text:
-            legend = [((label, "", colour), " ") for label, colour in LABEL_COLOURS.items()]
+            legend = [[(label, "", colour), " "] for label, colour in LABEL_COLOURS.items()]
             annotated_text("Legend: ", *legend)
 
             highlighted = build_segments(
