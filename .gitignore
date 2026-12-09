@@ -54,3 +54,7 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Local evaluation run logs (keep the folder)
+evals/runs/*
+!evals/runs/.gitkeep

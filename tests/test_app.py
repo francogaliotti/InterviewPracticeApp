@@ -1,5 +1,6 @@
 """UI tests for the generation settings sidebar. The LLM is mocked: no network calls."""
 
+import json
 from unittest.mock import MagicMock, patch
 
 import httpx2
@@ -30,6 +31,18 @@ ANALYSIS = Analysis(
 def clear_cached_client():
     # app.py caches the OpenAI client with st.cache_resource; reset it between tests.
     st.cache_resource.clear()
+
+
+@pytest.fixture(autouse=True)
+def runs_log(tmp_path, monkeypatch):
+    # Never write to the real evals/runs/app_runs.jsonl from tests.
+    path = tmp_path / "app_runs.jsonl"
+    monkeypatch.setattr("src.run_logger.RUNS_LOG_PATH", path)
+    return path
+
+
+def read_log(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def fake_analyse(client, text, model, temperature, max_tokens, prompt_version):
@@ -110,3 +123,59 @@ def test_rejected_parameter_shows_warning_instead_of_crashing():
     assert not at.error
     assert at.warning
     assert "temperature" in at.warning[0].value
+
+
+def test_successful_analysis_is_logged(runs_log):
+    with (
+        patch("src.llm.make_client", return_value=MagicMock()),
+        patch("src.llm.analyse", side_effect=fake_analyse),
+    ):
+        at = run_app()
+        at.sidebar.radio(key="prompt_version").set_value("custom")
+        submit(at)
+
+    assert not at.exception
+    [record] = read_log(runs_log)
+    assert record["status"] == "success"
+    assert record["prompt_version"] == "custom"
+    assert record["input"] == JOB_TEXT
+    assert record["output"]["summary"] == ANALYSIS.summary
+    assert record["usage"]["total_tokens"] == 2000
+
+
+def test_failed_analysis_is_logged_as_error(runs_log):
+    with (
+        patch("src.llm.make_client", return_value=MagicMock()),
+        patch("src.llm.analyse", side_effect=RuntimeError("provider is down")),
+    ):
+        at = run_app()
+        submit(at)
+
+    assert at.error
+    [record] = read_log(runs_log)
+    assert record["status"] == "error"
+    assert record["error"] == "provider is down"
+    assert record["output"] is None
+
+
+def test_too_short_input_is_not_logged(runs_log):
+    at = run_app()
+    at.text_area[0].set_value("too short")
+    at.button[0].click().run()
+
+    assert at.warning
+    assert not runs_log.exists()
+
+
+def test_logging_failure_does_not_break_the_app():
+    with (
+        patch("src.llm.make_client", return_value=MagicMock()),
+        patch("src.llm.analyse", side_effect=fake_analyse),
+        patch("src.run_logger.log_run", side_effect=OSError("disk full")),
+    ):
+        at = run_app()
+        submit(at)
+
+    assert not at.exception
+    assert not at.error
+    assert at.subheader[0].value == "Summary"

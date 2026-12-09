@@ -1,5 +1,7 @@
 """Single-page Streamlit app. UI only: logic lives in src/."""
 
+import logging
+
 import streamlit as st
 from annotated_text import annotated_text
 
@@ -19,6 +21,9 @@ from src.config import (
 from src.highlight import build_segments, split_lines
 from src.llm import ParameterRejectedError, analyse, make_client
 from src.prompts import DEFAULT_PROMPT, PROMPT_DESCRIPTIONS, PROMPTS
+from src.run_logger import log_run
+
+logger = logging.getLogger(__name__)
 
 st.set_page_config(page_title="Job Description Analyser", page_icon="💼", layout="wide")
 
@@ -26,6 +31,22 @@ st.set_page_config(page_title="Job Description Analyser", page_icon="💼", layo
 @st.cache_resource
 def get_client():
     return make_client()
+
+
+def record_run(text: str, run=None, error=None) -> None:
+    """Append the analysis to the runs log. A logging failure never breaks the app."""
+    try:
+        log_run(
+            text=text,
+            model=st.session_state.model,
+            prompt_version=st.session_state.prompt_version,
+            temperature=st.session_state.temperature,
+            max_tokens=int(st.session_state.max_tokens),
+            run=run,
+            error=error,
+        )
+    except OSError as log_error:
+        logger.warning("Could not write the runs log: %s", log_error)
 
 
 st.title("💼 Job Description Analyser")
@@ -98,6 +119,7 @@ if st.button("Analyse", type="primary"):
                 st.session_state.text = text
         except ParameterRejectedError as error:
             st.session_state.run = None
+            record_run(text, error=error)
             st.warning(
                 f"`{error.model}` doesn't accept the current **{error.parameter}** setting. "
                 "Change it in the sidebar or pick another model, then try again.\n\n"
@@ -106,7 +128,10 @@ if st.button("Analyse", type="primary"):
             )
         except Exception as error:  # shown to the user instead of a traceback
             st.session_state.run = None
+            record_run(text, error=error)
             st.error(f"Something went wrong: {error}")
+        else:
+            record_run(text, run=st.session_state.run)
 
 run = st.session_state.run
 if run is not None:
