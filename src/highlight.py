@@ -23,8 +23,9 @@ def build_segments(
     """Highlight each fragment's first occurrence in ``text``.
 
     ``items`` are (fragment, label) pairs. Matching is case-insensitive and the
-    original casing of ``text`` is kept. Overlapping matches are skipped, and
-    longer fragments are placed first so "machine learning" wins over "learning".
+    original casing of ``text`` is kept. Only whole words match, so "oop" is not
+    found inside "Brightloop". Overlapping matches are skipped, and longer
+    fragments are placed first so "machine learning" wins over "learning".
     """
     lower = text.lower()
     spans: list[tuple[int, int, str]] = []
@@ -36,7 +37,9 @@ def build_segments(
             continue
         start = _find_free(lower, fragment.lower(), spans)
         if start == -1:
-            if fragment.lower() not in lower:
+            # Report it only if it isn't in the text at all as a whole word;
+            # if it is, it was just covered by a longer highlight.
+            if _find_free(lower, fragment.lower(), []) == -1:
                 not_found.append(fragment)
             continue
         spans.append((start, start + len(fragment), label))
@@ -56,14 +59,36 @@ def build_segments(
 
 
 def _find_free(haystack: str, needle: str, taken: list[tuple[int, int, str]]) -> int:
-    """Return the first index of ``needle`` that doesn't overlap a taken span, or -1."""
+    """Return the first whole-word index of ``needle`` that doesn't overlap a taken span.
+
+    Returns -1 if there is none.
+    """
     start = haystack.find(needle)
     while start != -1:
         end = start + len(needle)
-        if all(end <= s or start >= e for s, e, _ in taken):
+        if _is_whole_word(haystack, needle, start, end) and all(
+            end <= s or start >= e for s, e, _ in taken
+        ):
             return start
         start = haystack.find(needle, start + 1)
     return -1
+
+
+def _is_word_char(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
+def _is_whole_word(haystack: str, needle: str, start: int, end: int) -> bool:
+    """True if the match isn't glued to letters or digits on either side.
+
+    The check only applies where the fragment itself starts or ends with a word
+    character, so fragments like "C++" or ".NET" still match.
+    """
+    if _is_word_char(needle[0]) and start > 0 and _is_word_char(haystack[start - 1]):
+        return False
+    if _is_word_char(needle[-1]) and end < len(haystack) and _is_word_char(haystack[end]):
+        return False
+    return True
 
 
 def split_lines(segments: list[Segment]) -> list[list[Segment]]:
