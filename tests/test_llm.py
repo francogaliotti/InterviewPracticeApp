@@ -14,6 +14,7 @@ from src.llm import (
     analyse,
     rejected_parameter,
 )
+from src.prompts import DEFAULT_PROMPT, PROMPTS
 from src.schemas import Analysis
 
 ANALYSIS = Analysis(
@@ -71,6 +72,7 @@ def test_default_settings_are_valid():
     settings = GenerationSettings()
     assert settings.model in MODELS
     assert settings.temperature == 0.2
+    assert settings.prompt_version == DEFAULT_PROMPT
 
 
 @pytest.mark.parametrize(
@@ -81,6 +83,7 @@ def test_default_settings_are_valid():
         {"temperature": 1.1},
         {"max_tokens": MIN_MAX_TOKENS - 1},
         {"max_tokens": MAX_MAX_TOKENS + 1},
+        {"prompt_version": "unknown_technique"},
     ],
 )
 def test_invalid_settings_are_rejected(kwargs):
@@ -141,6 +144,22 @@ def test_truncated_answer_asks_for_more_tokens():
     error = LengthFinishReasonError(completion=cast(ChatCompletion, SimpleNamespace(usage=usage)))
     with pytest.raises(ValueError, match="Increase max tokens"):
         analyse(as_openai(FakeClient(error=error)), "text", max_tokens=2000)
+
+
+def test_analyse_uses_default_prompt_when_no_version_given():
+    client = FakeClient()
+    analyse(as_openai(client), "text")
+    messages = client.calls[0]["messages"]
+    assert messages[0] == {"role": "system", "content": PROMPTS[DEFAULT_PROMPT]}
+    assert messages[1]["content"] == "<user_text>\ntext\n</user_text>"
+
+
+@pytest.mark.parametrize("version", list(PROMPTS))
+def test_analyse_sends_the_chosen_prompt_version(version):
+    client = FakeClient()
+    run = analyse(as_openai(client), "text", prompt_version=version)
+    assert client.calls[0]["messages"][0]["content"] == PROMPTS[version]
+    assert run.settings.prompt_version == version
 
 
 # --- rejected_parameter ----------------------------------------------------

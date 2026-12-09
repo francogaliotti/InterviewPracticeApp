@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 from src.config import MAX_TOKENS, MIN_MAX_TOKENS, MODEL, MODELS, TEMPERATURE
 from src.llm import AnalysisRun, GenerationSettings, TokenUsage
+from src.prompts import DEFAULT_PROMPT, PROMPTS
 from src.schemas import Analysis
 
 JOB_TEXT = "We are hiring a backend engineer with Python and Docker experience. " * 5
@@ -31,8 +32,13 @@ def clear_cached_client():
     st.cache_resource.clear()
 
 
-def fake_analyse(client, text, model, temperature, max_tokens):
-    settings = GenerationSettings(model=model, temperature=temperature, max_tokens=max_tokens)
+def fake_analyse(client, text, model, temperature, max_tokens, prompt_version):
+    settings = GenerationSettings(
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        prompt_version=prompt_version,
+    )
     usage = TokenUsage(prompt_tokens=1200, completion_tokens=800, total_tokens=2000)
     return AnalysisRun(analysis=ANALYSIS, settings=settings, usage=usage)
 
@@ -54,6 +60,8 @@ def test_sidebar_shows_defaults():
     assert at.sidebar.slider(key="temperature").value == TEMPERATURE
     assert at.sidebar.number_input(key="max_tokens").value == MAX_TOKENS
     assert at.sidebar.number_input(key="max_tokens").min == MIN_MAX_TOKENS
+    assert at.sidebar.radio(key="prompt_version").options == list(PROMPTS)
+    assert at.sidebar.radio(key="prompt_version").value == DEFAULT_PROMPT
 
 
 def test_settings_are_passed_to_analyse_and_shown_below_result():
@@ -65,14 +73,21 @@ def test_settings_are_passed_to_analyse_and_shown_below_result():
         at.sidebar.radio(key="model").set_value(MODELS[1])
         at.sidebar.slider(key="temperature").set_value(0.6)
         at.sidebar.number_input(key="max_tokens").set_value(3000)
+        at.sidebar.radio(key="prompt_version").set_value("few_shot")
         submit(at)
 
     assert not at.exception
     kwargs = mock_analyse.call_args.kwargs
-    assert kwargs == {"model": MODELS[1], "temperature": 0.6, "max_tokens": 3000}
+    assert kwargs == {
+        "model": MODELS[1],
+        "temperature": 0.6,
+        "max_tokens": 3000,
+        "prompt_version": "few_shot",
+    }
     run_info = at.caption[-1].value
     assert MODELS[1] in run_info
     assert "temperature 0.60" in run_info
+    assert "few_shot" in run_info
     assert "2,000 tokens" in run_info
 
 

@@ -18,6 +18,7 @@ from src.config import (
 )
 from src.highlight import build_segments, split_lines
 from src.llm import ParameterRejectedError, analyse, make_client
+from src.prompts import DEFAULT_PROMPT, PROMPT_DESCRIPTIONS, PROMPTS
 
 st.set_page_config(page_title="Job Description Analyser", page_icon="💼", layout="wide")
 
@@ -40,6 +41,15 @@ with st.sidebar:
         MODELS,
         index=MODELS.index(MODEL) if MODEL in MODELS else 0,
         key="model",
+    )
+    prompt_versions = list(PROMPTS)
+    prompt_version = st.radio(
+        "Prompt technique",
+        prompt_versions,
+        index=prompt_versions.index(DEFAULT_PROMPT),
+        captions=[PROMPT_DESCRIPTIONS[version] for version in prompt_versions],
+        help="Which system prompt is sent to the model.",
+        key="prompt_version",
     )
     temperature = st.slider(
         "Temperature",
@@ -83,6 +93,7 @@ if st.button("Analyse", type="primary"):
                     model=model,
                     temperature=temperature,
                     max_tokens=int(max_tokens),
+                    prompt_version=prompt_version,
                 )
                 st.session_state.text = text
         except ParameterRejectedError as error:
@@ -178,6 +189,6 @@ if run is not None:
         else "token usage not reported"
     )
     st.caption(
-        f":material/info: Model `{settings.model}` · temperature {settings.temperature:.2f} · "
-        f"{usage}"
+        f":material/info: Model `{settings.model}` · prompt `{settings.prompt_version}` · "
+        f"temperature {settings.temperature:.2f} · {usage}"
     )

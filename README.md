@@ -72,7 +72,7 @@ InterviewPracticeApp/
 ├── src/
 │   ├── config.py           # Settings: models, limits, label colours, API key loading
 │   ├── llm.py              # The only module that calls the LLM; validates settings and errors
-│   ├── prompts.py          # System prompt and user prompt builder
+│   ├── prompts.py          # System prompt variants (one per technique) and user prompt builder
 │   ├── schemas.py          # Pydantic models describing the structured LLM output
 │   └── highlight.py        # Pure-Python text highlighting (no Streamlit import)
 ├── tests/
@@ -108,7 +108,7 @@ flowchart LR
 |---|---|
 | **UI** (`app.py`) | Renders widgets, keeps the last result in `st.session_state`, turns exceptions into user-friendly warnings. Caches the API client with `st.cache_resource`. |
 | **LLM** (`src/llm.py`) | Validates generation settings (`GenerationSettings`), calls `client.chat.completions.parse` with the `Analysis` schema as `response_format`, and returns an `AnalysisRun` (result + settings + token usage). Maps API errors to `ParameterRejectedError` or `ValueError`. |
-| **Prompts** (`src/prompts.py`) | Defines the task and safety rules. The user's text is wrapped in `<user_text>` tags so it is treated as data, not instructions (prompt-injection guard). |
+| **Prompts** (`src/prompts.py`) | Defines the task and safety rules, with one system prompt per prompting technique (`PROMPTS`, chosen in the sidebar; default `DEFAULT_PROMPT`). The user's text is wrapped in `<user_text>` tags so it is treated as data, not instructions (prompt-injection guard). |
 | **Schemas** (`src/schemas.py`) | Pydantic models (`Analysis`, `Highlight`, `InterviewTopic`, `StudyStep`, `InterviewQuestion`). The API validates the response against them, so the UI always receives typed data. |
 | **Highlight** (`src/highlight.py`) | Finds each fragment in the original text (case-insensitive, longest first, no overlaps) and produces segments for `st-annotated-text`. Reports fragments the model returned but that are not in the text. |
 | **Config** (`src/config.py`) | Single place for models, temperature and token limits, input length limits, label colours for light and dark themes, and the API key from `.env`. |

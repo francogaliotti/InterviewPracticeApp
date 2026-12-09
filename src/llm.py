@@ -16,7 +16,7 @@ from src.config import (
     TEMPERATURE,
     get_api_key,
 )
-from src.prompts import SYSTEM_PROMPT, build_user_prompt
+from src.prompts import DEFAULT_PROMPT, PROMPTS, build_user_prompt
 from src.schemas import Analysis
 
 # Request parameters the user controls, with the wordings providers use for them in
@@ -43,6 +43,7 @@ class GenerationSettings:
     model: str = MODEL
     temperature: float = TEMPERATURE
     max_tokens: int = MAX_TOKENS
+    prompt_version: str = DEFAULT_PROMPT
 
     def __post_init__(self) -> None:
         if self.model not in MODELS:
@@ -53,6 +54,11 @@ class GenerationSettings:
             )
         if not MIN_MAX_TOKENS <= self.max_tokens <= MAX_MAX_TOKENS:
             raise ValueError(f"Max tokens must be between {MIN_MAX_TOKENS} and {MAX_MAX_TOKENS}.")
+        if self.prompt_version not in PROMPTS:
+            raise ValueError(
+                f"Unknown prompt version '{self.prompt_version}'. "
+                f"Choose one of: {', '.join(PROMPTS)}."
+            )
 
 
 @dataclass(frozen=True)
@@ -81,20 +87,28 @@ def analyse(
     model: str = MODEL,
     temperature: float = TEMPERATURE,
     max_tokens: int = MAX_TOKENS,
+    prompt_version: str = DEFAULT_PROMPT,
 ) -> AnalysisRun:
     """Send the text to the LLM and return the validated structured result.
+
+    ``prompt_version`` picks the system prompt from ``src.prompts.PROMPTS``.
 
     Raises ValueError for invalid settings or an unusable response, and
     ParameterRejectedError if the model refuses temperature or max_tokens.
     """
-    settings = GenerationSettings(model=model, temperature=temperature, max_tokens=max_tokens)
+    settings = GenerationSettings(
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        prompt_version=prompt_version,
+    )
     try:
         response = client.chat.completions.parse(
             model=settings.model,
             temperature=settings.temperature,
             max_tokens=settings.max_tokens,
             messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": PROMPTS[settings.prompt_version]},
                 {"role": "user", "content": build_user_prompt(text)},
             ],
             response_format=Analysis,
