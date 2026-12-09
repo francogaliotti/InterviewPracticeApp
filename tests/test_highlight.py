@@ -52,3 +52,12 @@ def test_split_lines_breaks_plain_text_and_keeps_highlights():
 
 def test_split_lines_without_newlines_returns_one_line():
     assert split_lines(["just text"]) == [["just text"]]
+
+
+def test_label_colours_follow_theme():
+    from src.config import LABEL_COLOURS, LABEL_COLOURS_DARK, label_colours
+
+    assert label_colours("dark")[0] is LABEL_COLOURS_DARK
+    assert label_colours("light")[0] is LABEL_COLOURS
+    assert label_colours(None)[0] is LABEL_COLOURS
+    assert LABEL_COLOURS_DARK.keys() == LABEL_COLOURS.keys()

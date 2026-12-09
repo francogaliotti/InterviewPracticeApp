@@ -4,7 +4,6 @@ import streamlit as st
 from annotated_text import annotated_text
 
 from src.config import (
-    LABEL_COLOURS,
     MAX_INPUT_CHARS,
     MAX_MAX_TOKENS,
     MAX_TEMPERATURE,
@@ -15,6 +14,7 @@ from src.config import (
     MODEL,
     MODELS,
     TEMPERATURE,
+    label_colours,
 )
 from src.highlight import build_segments, split_lines
 from src.llm import ParameterRejectedError, analyse, make_client
@@ -123,13 +123,15 @@ if run is not None:
         )
 
         with tab_text:
-            legend = [[(label, "", colour), " "] for label, colour in LABEL_COLOURS.items()]
+            colours, default_colour = label_colours(st.context.theme.type)
+            legend = [[(label, "", colour), " "] for label, colour in colours.items()]
             annotated_text("Legend: ", *legend)
 
             highlighted = build_segments(
                 st.session_state.text,
                 [(h.fragment, h.label) for h in result.highlights],
-                LABEL_COLOURS,
+                colours,
+                default_colour,
             )
             with st.container(border=True):
                 for line in split_lines(highlighted.segments):

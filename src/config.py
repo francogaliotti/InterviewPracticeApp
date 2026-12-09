@@ -30,11 +30,25 @@ MAX_INPUT_CHARS = 15_000
 
 NUM_INTERVIEW_QUESTIONS = 10
 
-# label -> background colour used by annotated_text
+# label -> background colour used by annotated_text (light theme)
 LABEL_COLOURS = {
     "required": "#8ef",
     "nice to have": "#faa",
 }
+# Dark theme: the text is light there, so the chips need dark backgrounds to stay readable.
+LABEL_COLOURS_DARK = {
+    "required": "#1f5f73",
+    "nice to have": "#7a2e2e",
+}
+DEFAULT_LABEL_COLOUR = "#ddd"
+DEFAULT_LABEL_COLOUR_DARK = "#4a4a4a"
+
+
+def label_colours(theme_type: str | None) -> tuple[dict[str, str], str]:
+    """Return (label -> colour, fallback colour) for the active theme ("light" or "dark")."""
+    if theme_type == "dark":
+        return LABEL_COLOURS_DARK, DEFAULT_LABEL_COLOUR_DARK
+    return LABEL_COLOURS, DEFAULT_LABEL_COLOUR
 
 
 def get_api_key() -> str:
