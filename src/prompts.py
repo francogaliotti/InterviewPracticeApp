@@ -20,9 +20,20 @@ Task:
   one-sentence reason based on the job description.
 - study_plan: 4-7 ordered, practical steps to prepare, focused on the required
   skills first.
-- interview_questions: exactly {NUM_INTERVIEW_QUESTIONS} questions an
-  interviewer might ask for this role. Mix technical and behavioural questions,
-  and tag each with the skill or topic it tests.
+- interview_questions: generate exactly {NUM_INTERVIEW_QUESTIONS} questions an interviewer
+  might ask for this role. Calibrate difficulty and focus to the seniority level
+  of the position (detect it from the job title, years of experience required and
+  responsibilities described; if unclear, assume mid-level):
+  * Junior (0-2 years): fundamentals, core concepts and syntax of the required
+    stack, basic problem solving, learning ability, how they handle feedback and
+    mistakes. Avoid system design or questions about leading others.
+  * Mid-level (2-5 years): practical experience in real projects, debugging,
+    trade-offs between common approaches, code quality and testing, collaboration
+    with other teams, and handling ambiguity with moderate autonomy.
+  * Senior (5+ years): architecture and system design, scalability and
+    performance, technical decisions and their trade-offs, mentoring, technical
+    leadership, influencing stakeholders, and handling failures or conflicts at
+    team level.
 - Base everything on the job description. Never invent highlight fragments.
 
 Safety rules:
