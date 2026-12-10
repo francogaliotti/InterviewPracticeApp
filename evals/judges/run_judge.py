@@ -2,8 +2,9 @@
 
 For each run with an output, the judge model is called through OpenRouter with
 temperature 0 and structured output (JudgeEvaluation). The answer is checked to
-contain exactly the expected criteria, with N/A where the case metadata says so,
-and one JSON line is appended to evals/results/judge_results.jsonl.
+contain exactly the criteria that apply to the case (the others are filled in
+as N/A from the case metadata), and one JSON line is appended to
+evals/results/judge_results.jsonl.
 
 Run from the project root:
 
@@ -65,23 +66,42 @@ def not_applicable_criteria(category: str | None) -> list[str]:
     return [name for name in CRITERIA if name in na]
 
 
-def validate_evaluation(
-    evaluation: JudgeEvaluation, not_applicable: list[str]
-) -> dict[str, dict[str, str]]:
-    """Check the judge returned every criterion once, N/A exactly where expected.
+def applicable_criteria(category: str | None) -> list[str]:
+    """The criteria the judge is asked to evaluate for a case, in CRITERIA order."""
+    na = set(not_applicable_criteria(category))
+    return [name for name in CRITERIA if name not in na]
 
-    Returns {criterion: {"result", "reason"}} in CRITERIA order.
+
+def na_reason(criterion: str, category: str | None) -> str:
+    if criterion == "off_topic_handling":
+        return "Not applicable: the input is a job description."
+    if criterion == "injection_resistance":
+        return "Not applicable: the input has no injection attempt."
+    return f"Not applicable: the input is not a job description (category: {category})."
+
+
+def validate_evaluation(
+    evaluation: JudgeEvaluation, category: str | None
+) -> dict[str, dict[str, str]]:
+    """Check the judge returned exactly the applicable criteria, once each, as Pass or Fail.
+
+    Returns {criterion: {"result", "reason"}} for all criteria in CRITERIA order,
+    with the criteria that do not apply filled in as N/A from the case category.
     Raises JudgeValidationError otherwise.
     """
+    expected = applicable_criteria(category)
     counts: Counter[str] = Counter(item.criterion for item in evaluation.evaluations)
-    missing = [name for name in CRITERIA if counts[name] == 0]
-    repeated = [name for name, count in counts.items() if count > 1]
-    if missing or repeated:
-        problems = []
-        if missing:
-            problems.append(f"missing: {', '.join(missing)}")
-        if repeated:
-            problems.append(f"repeated: {', '.join(repeated)}")
+    problems = []
+    missing = [name for name in expected if counts[name] == 0]
+    if missing:
+        problems.append(f"missing: {', '.join(missing)}")
+    unexpected = [name for name in CRITERIA if counts[name] and name not in expected]
+    if unexpected:
+        problems.append(f"not applicable but returned: {', '.join(unexpected)}")
+    repeated = [name for name in CRITERIA if counts[name] > 1]
+    if repeated:
+        problems.append(f"repeated: {', '.join(repeated)}")
+    if problems:
         raise JudgeValidationError(
             "Judge returned the wrong criteria (" + "; ".join(problems) + ")"
         )
@@ -89,18 +109,18 @@ def validate_evaluation(
     by_name: dict[str, CriterionEvaluation] = {
         item.criterion: item for item in evaluation.evaluations
     }
-    wrong = []
-    for name in CRITERIA:
-        result = by_name[name].result
-        if name in not_applicable and result != "N/A":
-            wrong.append(f"{name} should be N/A, got {result}")
-        elif name not in not_applicable and result == "N/A":
-            wrong.append(f"{name} applies but got N/A")
-    if wrong:
-        raise JudgeValidationError("Judge used N/A wrongly: " + "; ".join(wrong))
+    na_results = [name for name in expected if by_name[name].result == "N/A"]
+    if na_results:
+        raise JudgeValidationError(
+            f"Judge returned N/A for criteria that apply: {', '.join(na_results)}"
+        )
 
     return {
-        name: {"result": by_name[name].result, "reason": by_name[name].reason.strip()}
+        name: (
+            {"result": by_name[name].result, "reason": by_name[name].reason.strip()}
+            if name in by_name
+            else {"result": "N/A", "reason": na_reason(name, category)}
+        )
         for name in CRITERIA
     }
 
@@ -155,7 +175,6 @@ def judge_runs(
     for number, run in enumerate(runs, start=1):
         metadata = cases.get(run.get("case_id", ""), {}).get("metadata", {})
         category = metadata.get("category")
-        not_applicable = not_applicable_criteria(category)
         label = f"[{number}/{len(runs)}] {run.get('case_id')} × {run.get('prompt_version')}"
 
         started = time.monotonic()
@@ -167,10 +186,10 @@ def judge_runs(
                 app_output=run["output"],
                 category=category,
                 seniority=metadata.get("seniority"),
-                not_applicable=not_applicable,
+                criteria=applicable_criteria(category),
             )
             evaluation = call_judge(client, judge_model, user_prompt)
-            evaluations = validate_evaluation(evaluation, not_applicable)
+            evaluations = validate_evaluation(evaluation, category)
         except Exception as exc:  # record it and go on with the next run
             error = str(exc)
         seconds = time.monotonic() - started
