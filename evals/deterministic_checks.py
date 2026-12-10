@@ -91,7 +91,7 @@ def check_schema(record: dict[str, Any]) -> tuple[CheckResult, Analysis | None]:
 
 
 def check_question_count(analysis: Analysis, category: str | None = None) -> CheckResult:
-    f"""D2: exactly {NUM_INTERVIEW_QUESTIONS} questions for an analysis; every list empty for a rejection.
+    """D2: exactly 10 questions for an analysis; every list empty for a rejection.
 
     A real job description that was rejected fails here, because the candidate
     gets no questions at all.
