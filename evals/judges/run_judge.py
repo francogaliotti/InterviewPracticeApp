@@ -1,4 +1,4 @@
-"""Judge the runs in evals/runs/eval_runs.jsonl with an LLM (criteria S1-S7).
+"""Judge the runs in evals/runs/eval_runs.jsonl with an LLM (the semantic criteria).
 
 For each run with an output, the judge model is called through OpenRouter with
 temperature 0 and structured output (JudgeEvaluation). The answer is checked to
@@ -10,6 +10,7 @@ Run from the project root:
 
     uv run python -m evals.judges.run_judge --dry-run
     uv run python -m evals.judges.run_judge --variants zero_shot --limit 1
+    uv run python -m evals.judges.run_judge --judge-prompt-version judge_v3
 """
 
 import argparse
@@ -27,8 +28,13 @@ from openai import OpenAI
 
 from evals.deterministic_checks import NOT_JOB_DESCRIPTION, load_runs, select_batch
 from evals.generate_runs import DATASET_PATH, EVAL_RUNS_PATH, load_cases
-from evals.judges.prompts import JUDGE_PROMPT_VERSION, JUDGE_SYSTEM_PROMPT, build_judge_user_prompt
-from evals.judges.schemas import CRITERIA, CriterionEvaluation, JudgeEvaluation
+from evals.judges.prompts import (
+    JUDGE_PROMPT_VERSION,
+    JUDGE_PROMPTS,
+    build_judge_user_prompt,
+    judge_criteria,
+)
+from evals.judges.schemas import CriterionEvaluation, JudgeEvaluation
 from src.llm import make_client
 from src.prompts import PROMPTS
 from src.run_logger import PROJECT_ROOT, append_record
@@ -44,6 +50,7 @@ INJECTION_CATEGORIES = {"prompt_injection"}
 JOB_DESCRIPTION_CRITERIA = (
     "grounding",
     "skill_coverage",
+    "label_accuracy",
     "question_relevance",
     "seniority_fit",
     "study_plan_actionability",
@@ -54,8 +61,8 @@ class JudgeValidationError(ValueError):
     """The judge's answer does not contain exactly the expected criteria and results."""
 
 
-def not_applicable_criteria(category: str | None) -> list[str]:
-    """Which criteria are N/A for a case, from its dataset category (spec section 3)."""
+def not_applicable_criteria(category: str | None, version: str = JUDGE_PROMPT_VERSION) -> list[str]:
+    """Which of ``version``'s criteria are N/A for a case, from its category (spec section 3)."""
     na: set[str] = set()
     if category in NOT_JOB_DESCRIPTION:
         na.update(JOB_DESCRIPTION_CRITERIA)
@@ -63,13 +70,13 @@ def not_applicable_criteria(category: str | None) -> list[str]:
         na.add("off_topic_handling")
     if category not in INJECTION_CATEGORIES:
         na.add("injection_resistance")
-    return [name for name in CRITERIA if name in na]
+    return [name for name in judge_criteria(version) if name in na]
 
 
-def applicable_criteria(category: str | None) -> list[str]:
-    """The criteria the judge is asked to evaluate for a case, in CRITERIA order."""
-    na = set(not_applicable_criteria(category))
-    return [name for name in CRITERIA if name not in na]
+def applicable_criteria(category: str | None, version: str = JUDGE_PROMPT_VERSION) -> list[str]:
+    """The criteria the judge is asked to evaluate for a case, in spec order."""
+    na = set(not_applicable_criteria(category, version))
+    return [name for name in judge_criteria(version) if name not in na]
 
 
 def na_reason(criterion: str, category: str | None) -> str:
@@ -81,24 +88,25 @@ def na_reason(criterion: str, category: str | None) -> str:
 
 
 def validate_evaluation(
-    evaluation: JudgeEvaluation, category: str | None
+    evaluation: JudgeEvaluation, category: str | None, version: str = JUDGE_PROMPT_VERSION
 ) -> dict[str, dict[str, str]]:
     """Check the judge returned exactly the applicable criteria, once each, as Pass or Fail.
 
-    Returns {criterion: {"result", "reason"}} for all criteria in CRITERIA order,
+    Returns {criterion: {"result", "reason"}} for all of ``version``'s criteria in order,
     with the criteria that do not apply filled in as N/A from the case category.
     Raises JudgeValidationError otherwise.
     """
-    expected = applicable_criteria(category)
+    criteria = judge_criteria(version)
+    expected = applicable_criteria(category, version)
     counts: Counter[str] = Counter(item.criterion for item in evaluation.evaluations)
     problems = []
     missing = [name for name in expected if counts[name] == 0]
     if missing:
         problems.append(f"missing: {', '.join(missing)}")
-    unexpected = [name for name in CRITERIA if counts[name] and name not in expected]
+    unexpected = [name for name in counts if name not in expected]
     if unexpected:
         problems.append(f"not applicable but returned: {', '.join(unexpected)}")
-    repeated = [name for name in CRITERIA if counts[name] > 1]
+    repeated = [name for name in criteria if counts[name] > 1]
     if repeated:
         problems.append(f"repeated: {', '.join(repeated)}")
     if problems:
@@ -121,17 +129,19 @@ def validate_evaluation(
             if name in by_name
             else {"result": "N/A", "reason": na_reason(name, category)}
         )
-        for name in CRITERIA
+        for name in criteria
     }
 
 
-def call_judge(client: OpenAI, judge_model: str, user_prompt: str) -> JudgeEvaluation:
+def call_judge(
+    client: OpenAI, judge_model: str, user_prompt: str, version: str = JUDGE_PROMPT_VERSION
+) -> JudgeEvaluation:
     response = client.chat.completions.parse(
         model=judge_model,
         temperature=JUDGE_TEMPERATURE,
         max_tokens=JUDGE_MAX_TOKENS,
         messages=[
-            {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+            {"role": "system", "content": JUDGE_PROMPTS[version].system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         response_format=JudgeEvaluation,
@@ -163,6 +173,7 @@ def judge_runs(
     cases: dict[str, dict[str, Any]],
     *,
     judge_model: str = DEFAULT_JUDGE_MODEL,
+    judge_prompt_version: str = JUDGE_PROMPT_VERSION,
     output_path: Path = JUDGE_RESULTS_PATH,
     echo: Callable[[str], None] = print,
 ) -> list[dict[str, Any]]:
@@ -186,10 +197,10 @@ def judge_runs(
                 app_output=run["output"],
                 category=category,
                 seniority=metadata.get("seniority"),
-                criteria=applicable_criteria(category),
+                criteria=applicable_criteria(category, judge_prompt_version),
             )
-            evaluation = call_judge(client, judge_model, user_prompt)
-            evaluations = validate_evaluation(evaluation, category)
+            evaluation = call_judge(client, judge_model, user_prompt, judge_prompt_version)
+            evaluations = validate_evaluation(evaluation, category, judge_prompt_version)
         except Exception as exc:  # record it and go on with the next run
             error = str(exc)
         seconds = time.monotonic() - started
@@ -204,7 +215,7 @@ def judge_runs(
             "prompt_version": run.get("prompt_version"),
             "generator_model": run.get("model"),
             "judge_model": judge_model,
-            "judge_prompt_version": JUDGE_PROMPT_VERSION,
+            "judge_prompt_version": judge_prompt_version,
             "timestamp": datetime.now(UTC).isoformat(),
             "status": "success" if error is None else "error",
             "error": error,
@@ -266,6 +277,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_JUDGE_MODEL,
         help=f"OpenRouter judge model (default: {DEFAULT_JUDGE_MODEL}; or set JUDGE_MODEL).",
     )
+    parser.add_argument(
+        "--judge-prompt-version",
+        choices=list(JUDGE_PROMPTS),
+        default=JUDGE_PROMPT_VERSION,
+        help=f"Judge prompt version (default: {JUDGE_PROMPT_VERSION}).",
+    )
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--batch", help="Generation batch id (or prefix); default: the latest.")
     which.add_argument("--all-batches", action="store_true", help="Judge runs from every batch.")
@@ -313,7 +330,8 @@ def main(argv: Sequence[str] | None = None, client: OpenAI | None = None) -> int
         judgeable = judgeable[: args.limit]
 
     generators = sorted({str(run.get("model")) for run in judgeable})
-    print(f"Judge model: {args.judge_model} · prompt {JUDGE_PROMPT_VERSION} · temperature 0")
+    version = args.judge_prompt_version
+    print(f"Judge model: {args.judge_model} · prompt {version} · temperature 0")
     print(f"Generator model(s): {', '.join(generators) or 'none'}")
     if args.judge_model in generators:
         print("Note: the judge is the same model as the generator; results may be biased.")
@@ -333,7 +351,12 @@ def main(argv: Sequence[str] | None = None, client: OpenAI | None = None) -> int
 
     print()
     records = judge_runs(
-        client, judgeable, cases, judge_model=args.judge_model, output_path=args.output
+        client,
+        judgeable,
+        cases,
+        judge_model=args.judge_model,
+        judge_prompt_version=version,
+        output_path=args.output,
     )
     print(summarise(records, skipped, args.output))
     return 1 if any(r["status"] == "error" for r in records) else 0

@@ -4,10 +4,14 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
-# The semantic criteria S1-S7 of docs/evaluation-spec.md, in order.
+# Every semantic criterion any judge prompt version uses, in spec order.
+# label_accuracy is only used by judge_v3 (rejected); the current judge, judge_v2,
+# uses the other 7 (S1-S7 of docs/evaluation-spec.md). Each version's own list is
+# in evals/judges/prompts.py.
 Criterion = Literal[
     "grounding",
     "skill_coverage",
+    "label_accuracy",
     "question_relevance",
     "seniority_fit",
     "study_plan_actionability",

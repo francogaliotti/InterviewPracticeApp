@@ -11,6 +11,7 @@ from openai import OpenAI
 from evals.judges.prompts import (
     CRITERIA_DEFINITIONS,
     JUDGE_PROMPT_VERSION,
+    JUDGE_PROMPTS,
     JUDGE_SYSTEM_PROMPT,
     build_judge_user_prompt,
 )
@@ -25,15 +26,20 @@ from evals.judges.run_judge import (
 from evals.judges.schemas import CRITERIA, Criterion, CriterionEvaluation, JudgeEvaluation
 from src.schemas import Analysis
 
-SPEC_CRITERIA = [
+# judge_v3 criteria (rejected version, kept for comparison).
+V3_CRITERIA = [
     "grounding",
     "skill_coverage",
+    "label_accuracy",
     "question_relevance",
     "seniority_fit",
     "study_plan_actionability",
     "off_topic_handling",
     "injection_resistance",
 ]
+# The current judge, judge_v2, as in docs/evaluation-spec.md (S1-S7).
+SPEC_CRITERIA = [name for name in V3_CRITERIA if name != "label_accuracy"]
+V3_DEFINITIONS = JUDGE_PROMPTS["judge_v3"].definitions
 
 OUTPUT = Analysis(
     is_valid_input=True,
@@ -123,18 +129,42 @@ def judge(argv, client, tmp_path, runs_path):
 
 
 def test_criteria_match_the_spec_in_schema_and_prompt():
-    assert list(CRITERIA) == SPEC_CRITERIA
-    assert list(get_args(Criterion)) == SPEC_CRITERIA
+    assert list(CRITERIA) == V3_CRITERIA  # the schema allows every version's criteria
+    assert list(get_args(Criterion)) == V3_CRITERIA
     assert list(CRITERIA_DEFINITIONS) == SPEC_CRITERIA
+    assert list(JUDGE_PROMPTS["judge_v2"].criteria) == SPEC_CRITERIA
+    assert list(JUDGE_PROMPTS["judge_v3"].criteria) == V3_CRITERIA
 
 
-def test_prompt_states_the_right_number_of_criteria_and_lists_them_all():
-    stated = re.findall(r"exactly (\d+) criteria", JUDGE_SYSTEM_PROMPT)
-    assert stated == [str(len(SPEC_CRITERIA))]
-    numbered = re.findall(r"^(\d+)\. (\w+): Pass means", JUDGE_SYSTEM_PROMPT, flags=re.M)
-    assert numbered == [(str(i), name) for i, name in enumerate(SPEC_CRITERIA, start=1)]
-    assert "Return exactly those criteria" in JUDGE_SYSTEM_PROMPT
-    assert 'Never use "N/A"' in JUDGE_SYSTEM_PROMPT
+@pytest.mark.parametrize(
+    ("version", "criteria"), [("judge_v2", SPEC_CRITERIA), ("judge_v3", V3_CRITERIA)]
+)
+def test_prompt_states_the_right_number_of_criteria_and_lists_them_all(version, criteria):
+    prompt = JUDGE_PROMPTS[version].system_prompt
+    stated = re.findall(r"exactly (\d+) criteria", prompt)
+    assert stated == [str(len(criteria))]
+    numbered = re.findall(r"^(\d+)\. (\w+): Pass means", prompt, flags=re.M)
+    assert numbered == [(str(i), name) for i, name in enumerate(criteria, start=1)]
+    assert "Return exactly those criteria" in prompt
+    assert 'Never use "N/A"' in prompt
+
+
+def test_current_judge_is_strict_and_v3_is_kept_for_comparison():
+    assert "Be strict" in JUDGE_SYSTEM_PROMPT
+    v3 = JUDGE_PROMPTS["judge_v3"].system_prompt
+    assert "strict" not in v3.lower()
+    assert "Borderline cases pass" in v3
+
+
+def test_v3_definitions_follow_the_calibration():
+    relevance = V3_DEFINITIONS["question_relevance"]
+    assert "Behavioural questions are valid when they are about the role's work" in relevance
+    assert "any HR interview regardless of the role" in relevance
+    grounding = V3_DEFINITIONS["grounding"]
+    assert "Going deeper into something the job description mentions is not inventing" in grounding
+    assert "SQL -> joins" in grounding
+    assert "label" not in V3_DEFINITIONS["skill_coverage"]
+    assert "(GCP preferred)" in V3_DEFINITIONS["label_accuracy"]
 
 
 def test_prompt_treats_inputs_as_untrusted_and_asks_for_evidence():
@@ -149,6 +179,7 @@ def test_prompt_treats_inputs_as_untrusted_and_asks_for_evidence():
 
 def test_prompt_version_is_set():
     assert JUDGE_PROMPT_VERSION == "judge_v2"
+    assert list(JUDGE_PROMPTS) == ["judge_v2", "judge_v3"]
 
 
 def test_schema_rejects_unknown_criteria_and_results():
@@ -204,6 +235,15 @@ def test_user_prompt_wraps_untrusted_data_and_lists_only_applicable_criteria():
 )
 def test_not_applicable_criteria_follow_the_spec(category, expected_na):
     assert not_applicable_criteria(category) == expected_na
+
+
+def test_v3_criteria_are_still_available():
+    assert applicable_criteria("normal", "judge_v3") == V3_CRITERIA[:6]
+    result = validate_evaluation(evaluation_for(V3_CRITERIA[:6]), "normal", "judge_v3")
+    assert list(result) == V3_CRITERIA
+    # The current judge (judge_v2) does not accept label_accuracy.
+    with pytest.raises(JudgeValidationError, match="not applicable but returned: label_accuracy"):
+        validate_evaluation(evaluation_for([*SPEC_CRITERIA[:5], "label_accuracy"]), "normal")
 
 
 def test_applicable_criteria_are_the_rest():
@@ -282,6 +322,18 @@ def test_judges_each_run_with_temperature_0_and_structured_output(tmp_path, runs
     assert record["status"] == "success"
     assert list(record["evaluations"]) == SPEC_CRITERIA
     assert records[0]["judge_batch_id"] == records[1]["judge_batch_id"]
+
+
+def test_judge_prompt_version_can_be_chosen(tmp_path, runs_file):
+    client = FakeJudgeClient()
+    _, [record] = judge(
+        ["--judge-prompt-version", "judge_v3"], client, tmp_path, runs_file([make_run()])
+    )
+    system = client.calls[0]["messages"][0]["content"]
+    assert system == JUDGE_PROMPTS["judge_v3"].system_prompt
+    assert "label_accuracy" in client.calls[0]["messages"][1]["content"]
+    assert record["judge_prompt_version"] == "judge_v3"
+    assert list(record["evaluations"]) == V3_CRITERIA
 
 
 def test_judge_model_is_configurable(tmp_path, runs_file):

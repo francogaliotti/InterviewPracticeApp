@@ -1,6 +1,6 @@
 # Prompt variant comparison
 
-- Generated: 2026-12-10 20:11 UTC
+- Generated: 2026-12-11 16:11 UTC
 - Generation batch: `3df3af160ec8464095240a60cc2c0edc`
 - Runs: 60 (12 cases × 5 variants)
 - Generator model: openai/gpt-6-luna

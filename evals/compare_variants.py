@@ -22,9 +22,8 @@ from typing import Any
 
 from evals.deterministic_checks import CHECKS, FAIL, NA, PASS, RESULTS_PATH
 from evals.generate_runs import DATASET_PATH, load_cases
-from evals.judges.prompts import JUDGE_PROMPT_VERSION
+from evals.judges.prompts import JUDGE_PROMPT_VERSION, judge_criteria
 from evals.judges.run_judge import JUDGE_RESULTS_PATH
-from evals.judges.schemas import CRITERIA as JUDGE_CRITERIA
 from src.prompts import PROMPTS
 from src.run_logger import PROJECT_ROOT
 
@@ -34,9 +33,13 @@ WORST_RUNS_PER_VARIANT = 3
 
 DETERMINISTIC = "check"
 JUDGE = "judge"
-ALL_CRITERIA = [(name, DETERMINISTIC) for name in CHECKS] + [
-    (name, JUDGE) for name in JUDGE_CRITERIA
-]
+
+
+def all_criteria(judge_prompt_version: str) -> list[tuple[str, str]]:
+    """(criterion, source) rows: the code checks, then the judge version's criteria."""
+    return [(name, DETERMINISTIC) for name in CHECKS] + [
+        (name, JUDGE) for name in judge_criteria(judge_prompt_version)
+    ]
 
 
 # --- loading and combining ---------------------------------------------------------
@@ -85,8 +88,8 @@ def combine(
         }
         judged = judgements.get(row["run_id"])
         if judged is not None:
-            for name in JUDGE_CRITERIA:
-                if name in judged["evaluations"]:
+            for name in judged["evaluations"]:
+                if name not in CHECKS:
                     results[name] = {**judged["evaluations"][name], "source": JUDGE}
         runs.append(
             {
@@ -203,7 +206,7 @@ def build_report(runs: list[dict[str, Any]], dataset_size: int, judge_prompt_ver
         "",
     ]
     rows = []
-    for name, source in ALL_CRITERIA:
+    for name, source in all_criteria(judge_prompt_version):
         cells = [rate(*count(by_variant[v], [name])) for v in variants]
         rows.append([name, source, *cells])
     rows.append(["**all criteria**", "", *(f"**{rate(*count(by_variant[v]))}**" for v in variants)])

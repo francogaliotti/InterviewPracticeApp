@@ -11,7 +11,7 @@ from evals.compare_variants import (
     worst_runs,
 )
 from evals.deterministic_checks import CHECKS
-from evals.judges.schemas import CRITERIA
+from evals.judges.prompts import judge_criteria
 
 
 def det_row(run_id, variant, case_id="senior_sre", batch="b1", fail=None):
@@ -30,7 +30,7 @@ def det_row(run_id, variant, case_id="senior_sre", batch="b1", fail=None):
 
 
 def judge_row(run_id, fails=(), version="judge_v2", status="success"):
-    evaluations = {name: {"result": "Pass", "reason": "good"} for name in CRITERIA}
+    evaluations = {name: {"result": "Pass", "reason": "good"} for name in judge_criteria(version)}
     evaluations["off_topic_handling"] = {"result": "N/A", "reason": "job description"}
     evaluations["injection_resistance"] = {"result": "N/A", "reason": "no injection"}
     for name in fails:
@@ -142,3 +142,12 @@ def test_main_writes_the_report_for_the_latest_batch(tmp_path, capsys):
 def test_main_reports_missing_deterministic_results(tmp_path, capsys):
     assert main(["--deterministic", str(tmp_path / "missing.jsonl")]) == 2
     assert "not found" in capsys.readouterr().err
+
+
+def test_report_rows_follow_the_judge_version():
+    runs = combine([det_row("r1", "zero_shot")], {"r1": judge_row("r1", version="judge_v3")})
+    v3 = build_report(runs, dataset_size=12, judge_prompt_version="judge_v3")
+    assert "| label_accuracy | judge | 100% (1/1) |" in v3
+    runs = combine([det_row("r1", "zero_shot")], {"r1": judge_row("r1", version="judge_v2")})
+    v2 = build_report(runs, dataset_size=12, judge_prompt_version="judge_v2")
+    assert "label_accuracy" not in v2

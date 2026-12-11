@@ -11,8 +11,13 @@ from evals.human_review.build_review_set import (
     output_excerpt,
     write_csv,
 )
-from evals.human_review.calibration import calibrate, format_report, main, normalise_human_result
-from evals.human_review.calibration import main as calibration_main
+from evals.human_review.calibration import (
+    calibrate,
+    format_report,
+    main,
+    normalise_human_result,
+    rejudge_rows,
+)
 
 OUTPUT = {
     "is_valid_input": True,
@@ -212,9 +217,39 @@ def test_main_handles_bad_values_and_empty_review(tmp_path, capsys):
     assert "No rows reviewed yet" in capsys.readouterr().out
 
     write([review_row("grounding", "Pass", "yes")])
-    assert calibration_main(["--review", str(path)]) == 2
+    assert main(["--review", str(path)]) == 2
     assert "line 2" in capsys.readouterr().err
 
     write([review_row("grounding", "Pass", "Pass")])
     assert main(["--review", str(path)]) == 0
     assert "100% (1/1)" in capsys.readouterr().out
+
+
+def test_rows_can_be_rejudged_with_another_judge_version():
+    rows = [
+        review_row("question_relevance", "Fail", "Pass", case_id="a"),
+        review_row("skill_coverage", "Fail", "Pass", case_id="b"),
+        review_row("skill_coverage", "Pass", "Fail", case_id="c"),
+        review_row("grounding", "Fail", "Pass", case_id="missing"),
+    ]
+
+    def evaluations(**results):
+        return {name: {"result": r, "reason": f"v3 {name}"} for name, r in results.items()}
+
+    judgements = {
+        rows[0]["run_id"]: evaluations(question_relevance="Pass"),
+        rows[1]["run_id"]: evaluations(skill_coverage="Pass", label_accuracy="Pass"),
+        rows[2]["run_id"]: evaluations(skill_coverage="Pass", label_accuracy="Fail"),
+    }
+    updated, missing = rejudge_rows(rows, judgements, "judge_v3")
+
+    assert [r["judge_result"] for r in updated] == ["Pass", "Pass", "Fail"]
+    assert updated[0]["judge_reason"] == "v3 question_relevance"
+    # The old skill_coverage answer is compared with v3 skill_coverage AND label_accuracy.
+    assert "label_accuracy Fail: v3 label_accuracy" in updated[2]["judge_reason"]
+    assert all(r["judge_prompt_version"] == "judge_v3" for r in updated)
+    assert missing == ["missing × custom · grounding"]
+
+    stats, _, _ = calibrate(updated)
+    assert stats["question_relevance"].agreements == 1
+    assert stats["skill_coverage"].agreements == 2
