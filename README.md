@@ -178,3 +178,82 @@ sequenceDiagram
 | Max tokens | Sidebar (`MIN_MAX_TOKENS` to `MAX_MAX_TOKENS`) | 4,000 (range 2,000 to 16,000) |
 | Input length | `MIN_INPUT_CHARS` / `MAX_INPUT_CHARS` | 200 to 15,000 characters |
 | Highlight colours | `LABEL_COLOURS` / `LABEL_COLOURS_DARK` | Light and dark palettes |
+
+## Evaluation
+
+The prompt variants are compared with an offline evaluation in `evals/`. **Dataset** v1.1 has
+14 cases: real job descriptions plus off-topic, non-job-description, prompt-injection and
+impossible-requirement cases. **Generation** runs each case through the 5 prompt variants with
+the app's own `analyse()`. **Deterministic checks** test D1-D4 (schema, 10 questions, no
+duplicates, every highlight found in the text) and that non-job-descriptions are flagged as
+invalid. The **LLM judge** (`judge_v6`, a different model family from the generator) scores
+S1-S5 from 1 to 5 and gives S6-S8 Pass/Fail. Which criteria are N/A is decided by code from the
+case metadata, not by the judge. Before it is trusted, the judge is checked on 15 hand-written
+**negative controls** with planted defects (15/15 as expected with `judge_v6`). A **report**
+then compares the variants.
+
+```mermaid
+flowchart LR
+    C[Negative controls] -.->|validate judge| J
+    D[Dataset v1.1<br/>14 cases] --> G[Generate runs<br/>5 variants]
+    G --> K[Deterministic checks<br/>D1-D4 + invalid input]
+    G --> J[LLM judge judge_v6<br/>S1-S5 scored, S6-S8 Pass/Fail]
+    K --> R[Report<br/>evals/results/report.md]
+    J --> R
+```
+
+Run the steps in order (each script prints how many API calls it will make; `--dry-run` makes
+none, `--limit N` keeps a quick test small):
+
+```bash
+uv run python -m evals.judges.controls --dry-run      # then without --dry-run (15 calls)
+uv run python -m evals.generate_runs --dry-run        # 70 calls; quick test: --variants zero_shot --limit 1
+uv run python -m evals.deterministic_checks           # no API calls
+uv run python -m evals.judges.run_judge --dry-run     # 70 calls; quick test: --limit 1
+uv run python -m evals.compare_variants               # no API calls, writes evals/results/report.md
+```
+
+**Latest results** (`judge_v6`, from [evals/results/report.md](evals/results/report.md)):
+
+| Variant | Average score | Pass/Fail criteria passed |
+| --- | ---: | ---: |
+| **role_based** | 5.00 | 100% (69/69) |
+| zero_shot | 4.98 | 100% (69/69) |
+| few_shot | 4.98 | 100% (69/69) |
+| chain_of_thought | 4.98 | 100% (69/69) |
+| custom | 4.90 | 100% (69/69) |
+
+| Criterion | zero_shot | few_shot | chain_of_thought | role_based | custom |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| grounding | 5.00 | 5.00 | 5.00 | 5.00 | 4.92 |
+| skill_coverage | 4.92 | 4.92 | 4.92 | 5.00 | 4.92 |
+| question_relevance | 5.00 | 5.00 | 5.00 | 5.00 | 4.75 |
+| seniority_fit | 5.00 | 5.00 | 5.00 | 5.00 | 4.92 |
+| study_plan_actionability | 5.00 | 5.00 | 5.00 | 5.00 | 5.00 |
+| **average** | **4.98** | **4.98** | **4.98** | **5.00** | **4.90** |
+
+**Prompt technique used by the app:** `DEFAULT_PROMPT = "role_based"` in `src/prompts.py`.
+With `judge_v5`, few_shot led only narrowly (4.96 against 4.94 for chain_of_thought); with
+`judge_v6`, all variants score 4.90-5.00 and role_based leads by 0.02. That gap comes from a
+single wrong label in one run of each other variant, so it is noise: the top four are tied, and
+role_based was chosen because it had no defects in the final run and its recruiter persona suits
+interview prep. Set `SHOW_PROMPT_SELECTOR=true` to try the other techniques from the sidebar.
+
+**Main finding:** after the shared IT-domain rules were added to every variant, all techniques
+converged near 5 (custom's question relevance went from 3.80 to 4.75), so the shared rules
+mattered more than the prompting technique.
+
+**Known limitations:**
+
+- Small dataset: 14 cases, with only 1 prompt-injection case.
+- One generator model (`openai/gpt-6-luna`).
+- Ceiling effect: almost every score is 5, so the current judge no longer separates the
+  variants; harder cases would be needed to do that.
+- The judge is not calibrated against human review (the review tooling exists in
+  `evals/human_review/`, but no reviewed set for the current judge).
+- The judge is an LLM, so it can share biases with the generator.
+
+The judge versions (`judge_v1` to `judge_v6`) and why each changed are listed in
+[docs/evaluation-spec.md](docs/evaluation-spec.md#judge-prompt-versions). See
+[docs/evaluation-spec.md](docs/evaluation-spec.md) for every criterion, score definition and
+control.
