@@ -15,6 +15,14 @@ MODELS = [
 ]
 MODEL = os.getenv("MODEL", "openai/gpt-6-luna")
 
+# Show the prompt-technique selector in the sidebar (off by default: the app then
+# uses DEFAULT_PROMPT from src/prompts.py). Set SHOW_PROMPT_SELECTOR=true to show it.
+SHOW_PROMPT_SELECTOR = os.getenv("SHOW_PROMPT_SELECTOR", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
+
 MIN_TEMPERATURE = 0.0
 MAX_TEMPERATURE = 1.0
 TEMPERATURE = float(os.getenv("TEMPERATURE", "0.2"))

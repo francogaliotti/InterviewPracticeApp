@@ -41,6 +41,13 @@ def runs_log(tmp_path, monkeypatch):
     return path
 
 
+@pytest.fixture
+def prompt_selector(monkeypatch):
+    # The selector is hidden unless SHOW_PROMPT_SELECTOR is true; app.py reads the setting
+    # from src.config on every run.
+    monkeypatch.setattr("src.config.SHOW_PROMPT_SELECTOR", True)
+
+
 def read_log(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
@@ -73,11 +80,28 @@ def test_sidebar_shows_defaults():
     assert at.sidebar.slider(key="temperature").value == TEMPERATURE
     assert at.sidebar.number_input(key="max_tokens").value == MAX_TOKENS
     assert at.sidebar.number_input(key="max_tokens").min == MIN_MAX_TOKENS
+    assert "prompt_version" not in [radio.key for radio in at.sidebar.radio]
+
+
+def test_prompt_selector_shows_every_technique_when_enabled(prompt_selector):
+    at = run_app()
     assert at.sidebar.radio(key="prompt_version").options == list(PROMPTS)
     assert at.sidebar.radio(key="prompt_version").value == DEFAULT_PROMPT
 
 
-def test_settings_are_passed_to_analyse_and_shown_below_result():
+def test_default_prompt_is_used_when_the_selector_is_hidden(runs_log):
+    with (
+        patch("src.llm.make_client", return_value=MagicMock()),
+        patch("src.llm.analyse", side_effect=fake_analyse) as analyse,
+    ):
+        at = run_app()
+        submit(at)
+    assert not at.exception
+    assert analyse.call_args.kwargs["prompt_version"] == DEFAULT_PROMPT
+    assert read_log(runs_log)[0]["prompt_version"] == DEFAULT_PROMPT
+
+
+def test_settings_are_passed_to_analyse_and_shown_below_result(prompt_selector):
     with (
         patch("src.llm.make_client", return_value=MagicMock()),
         patch("src.llm.analyse", side_effect=fake_analyse) as mock_analyse,
@@ -86,7 +110,7 @@ def test_settings_are_passed_to_analyse_and_shown_below_result():
         at.sidebar.radio(key="model").set_value(MODELS[1])
         at.sidebar.slider(key="temperature").set_value(0.6)
         at.sidebar.number_input(key="max_tokens").set_value(3000)
-        at.sidebar.radio(key="prompt_version").set_value("few_shot")
+        at.sidebar.radio(key="prompt_version").set_value("custom")
         submit(at)
 
     assert not at.exception
@@ -95,12 +119,12 @@ def test_settings_are_passed_to_analyse_and_shown_below_result():
         "model": MODELS[1],
         "temperature": 0.6,
         "max_tokens": 3000,
-        "prompt_version": "few_shot",
+        "prompt_version": "custom",
     }
     run_info = at.caption[-1].value
     assert MODELS[1] in run_info
     assert "temperature 0.60" in run_info
-    assert "few_shot" in run_info
+    assert "custom" in run_info
     assert "2,000 tokens" in run_info
 
 
@@ -125,7 +149,7 @@ def test_rejected_parameter_shows_warning_instead_of_crashing():
     assert "temperature" in at.warning[0].value
 
 
-def test_successful_analysis_is_logged(runs_log):
+def test_successful_analysis_is_logged(runs_log, prompt_selector):
     with (
         patch("src.llm.make_client", return_value=MagicMock()),
         patch("src.llm.analyse", side_effect=fake_analyse),

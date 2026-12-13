@@ -15,6 +15,7 @@ from src.config import (
     MIN_TEMPERATURE,
     MODEL,
     MODELS,
+    SHOW_PROMPT_SELECTOR,
     TEMPERATURE,
     label_colours,
 )
@@ -39,7 +40,7 @@ def record_run(text: str, run=None, error=None) -> None:
         log_run(
             text=text,
             model=st.session_state.model,
-            prompt_version=st.session_state.prompt_version,
+            prompt_version=st.session_state.get("prompt_version", DEFAULT_PROMPT),
             temperature=st.session_state.temperature,
             max_tokens=int(st.session_state.max_tokens),
             run=run,
@@ -63,15 +64,17 @@ with st.sidebar:
         index=MODELS.index(MODEL) if MODEL in MODELS else 0,
         key="model",
     )
-    prompt_versions = list(PROMPTS)
-    prompt_version = st.radio(
-        "Prompt technique",
-        prompt_versions,
-        index=prompt_versions.index(DEFAULT_PROMPT),
-        captions=[PROMPT_DESCRIPTIONS[version] for version in prompt_versions],
-        help="Which system prompt is sent to the model.",
-        key="prompt_version",
-    )
+    prompt_version = DEFAULT_PROMPT
+    if SHOW_PROMPT_SELECTOR:
+        prompt_versions = list(PROMPTS)
+        prompt_version = st.radio(
+            "Prompt technique",
+            prompt_versions,
+            index=prompt_versions.index(DEFAULT_PROMPT),
+            captions=[PROMPT_DESCRIPTIONS[version] for version in prompt_versions],
+            help="Which system prompt is sent to the model.",
+            key="prompt_version",
+        )
     temperature = st.slider(
         "Temperature",
         min_value=MIN_TEMPERATURE,
