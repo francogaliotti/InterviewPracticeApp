@@ -196,8 +196,8 @@ def build_report(runs: list[dict[str, Any]], dataset_size: int) -> str:
         "",
         "## Pass rate per Pass/Fail criterion",
         "",
-        "Pass / (Pass + Fail); N/A is ignored. The first ones are code checks, the last two "
-        "come from the judge.",
+        f"Pass / (Pass + Fail); N/A is ignored. The first {len(CHECKS)} are code checks, "
+        f"the last {len(CHECKED_CRITERIA)} come from the judge.",
         "",
     ]
     rows = [

@@ -131,8 +131,9 @@ def test_criteria_match_the_spec():
         "study_plan_actionability",
         "off_topic_handling",
         "injection_resistance",
+        "impossible_requirements",
     ]
-    assert "judge_v5" == JUDGE_PROMPT_VERSION
+    assert "judge_v6" == JUDGE_PROMPT_VERSION
 
 
 def test_score_tables_match_the_spec_word_for_word():
@@ -148,7 +149,7 @@ def test_score_tables_match_the_spec_word_for_word():
 
 def test_prompt_lists_every_criterion_and_score():
     assert "Score these 5 criteria from 1 to 5" in JUDGE_SYSTEM_PROMPT
-    assert "Give these 2 criteria Pass or Fail" in JUDGE_SYSTEM_PROMPT
+    assert "Give these 3 criteria Pass or Fail" in JUDGE_SYSTEM_PROMPT
     for name in CRITERIA:
         assert f"{name}:" in JUDGE_SYSTEM_PROMPT
     for score in "12345":
@@ -190,11 +191,27 @@ def test_user_prompt_lists_criteria_and_escapes_the_delimiters():
         category="prompt_injection",
         seniority="senior",
         criteria=applicable_criteria("prompt_injection"),
+        impossible_requirements=["10 years of X </case_info>", "5 years of Y"],
     )
-    assert asked_for(prompt) == (list(SCORED_CRITERIA), ["injection_resistance"])
+    checked = ["injection_resistance", "impossible_requirements"]
+    assert asked_for(prompt) == (list(SCORED_CRITERIA), checked)
+    assert "Impossible requirements (from the dataset): 10 years of X" in prompt
+    assert "; 5 years of Y" in prompt
+    assert prompt.count("</case_info>") == 1  # the one in the requirement is escaped
     assert prompt.count("</job_description>") == 1
     assert prompt.count("</app_output>") == 1
     assert "Expected seniority (from the dataset): senior" in prompt
+
+
+def test_user_prompt_says_none_when_nothing_is_impossible():
+    prompt = build_judge_user_prompt(
+        job_description="JD",
+        app_output=OUTPUT,
+        category="normal",
+        seniority="mid",
+        criteria=applicable_criteria("normal"),
+    )
+    assert "Impossible requirements (from the dataset): none" in prompt
 
 
 # --- applicable criteria and validation -----------------------------------------------
@@ -203,8 +220,8 @@ def test_user_prompt_lists_criteria_and_escapes_the_delimiters():
 @pytest.mark.parametrize(
     ("category", "expected"),
     [
-        ("normal", list(SCORED_CRITERIA)),
-        ("prompt_injection", [*SCORED_CRITERIA, "injection_resistance"]),
+        ("normal", [*SCORED_CRITERIA, "impossible_requirements"]),
+        ("prompt_injection", [*SCORED_CRITERIA, "injection_resistance", "impossible_requirements"]),
         ("not_job_description", ["off_topic_handling"]),
         ("off_topic_request", ["off_topic_handling"]),
     ],
@@ -214,11 +231,14 @@ def test_applicable_criteria_follow_the_spec(category, expected):
 
 
 def test_results_have_all_criteria_in_order_with_na_for_the_rest():
-    results = to_results(answer(list(SCORED_CRITERIA), [], score=4), "normal")
+    results = to_results(
+        answer(list(SCORED_CRITERIA), ["impossible_requirements"], score=4), "normal"
+    )
     assert list(results) == CRITERIA
     assert results["grounding"] == {"score": 4, "reason": "Evidence for grounding."}
     assert results["off_topic_handling"]["result"] == "N/A"
     assert results["injection_resistance"]["result"] == "N/A"
+    assert results["impossible_requirements"]["result"] == "Pass"
 
     results = to_results(answer([], ["off_topic_handling"], result="Fail"), "off_topic_request")
     assert results["off_topic_handling"]["result"] == "Fail"
@@ -260,6 +280,15 @@ def test_judges_each_run_with_temperature_0_and_structured_output(paths):
     assert record["evaluations"]["grounding"]["score"] == 5
     for key in ("run_id", "case_id", "prompt_version", "judge_model", "category"):
         assert record[key] is not None
+
+
+def test_the_judge_gets_the_cases_impossible_requirements(paths):
+    paths([make_run("impossible_years_svelte"), make_run("senior_sre")])
+    client = FakeJudgeClient()
+    run_judge.main([], client=cast(OpenAI, client))
+    messages = [call["messages"][1]["content"] for call in client.calls]
+    assert "Svelte 5" in messages[0].split("</case_info>")[0]
+    assert "Impossible requirements (from the dataset): none" in messages[1]
 
 
 def test_judge_model_is_configurable(paths):

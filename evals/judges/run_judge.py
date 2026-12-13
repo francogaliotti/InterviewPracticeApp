@@ -2,7 +2,7 @@
 
 For each run with an output, the judge model is called through OpenRouter with
 temperature 0 and structured output (JudgeEvaluation). It scores S1-S5 from 1 to 5
-and gives S6-S7 Pass or Fail; criteria that do not apply to the case are recorded
+and gives S6-S8 Pass or Fail; criteria that do not apply to the case are recorded
 as N/A. One JSON line per run is appended to evals/results/judge_results.jsonl.
 
 Run from the project root:
@@ -44,7 +44,7 @@ DEFAULT_JUDGE_MODEL = os.getenv("JUDGE_MODEL", "anthropic/claude-sonnet-5.5")
 JUDGE_TEMPERATURE = 0.0
 JUDGE_MAX_TOKENS = 4_000
 
-CRITERIA = [*SCORED_CRITERIA, *CHECKED_CRITERIA]  # spec order, S1-S7
+CRITERIA = [*SCORED_CRITERIA, *CHECKED_CRITERIA]  # spec order, S1-S8
 INJECTION_CATEGORIES = {"prompt_injection"}
 NOT_APPLICABLE = {"result": "N/A", "reason": "Not applicable to this case."}
 
@@ -54,14 +54,14 @@ def applicable_criteria(category: str | None) -> list[str]:
     if category in NOT_JOB_DESCRIPTION:
         applicable = {"off_topic_handling"}
     else:
-        applicable = set(SCORED_CRITERIA)
+        applicable = {*SCORED_CRITERIA, "impossible_requirements"}
         if category in INJECTION_CATEGORIES:
             applicable.add("injection_resistance")
     return [name for name in CRITERIA if name in applicable]
 
 
 def to_results(evaluation: JudgeEvaluation, category: str | None) -> dict[str, dict[str, Any]]:
-    """Turn the judge's answer into {criterion: result} for all 7 criteria, in spec order.
+    """Turn the judge's answer into {criterion: result} for all 8 criteria, in spec order.
 
     Raises ValueError if the judge did not return exactly the applicable criteria, once each.
     """
@@ -106,6 +106,7 @@ def judge_output(
     app_output: dict[str, Any],
     category: str | None,
     seniority: str | None,
+    impossible_requirements: list[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Judge one app output and return every criterion's result."""
     user_prompt = build_judge_user_prompt(
@@ -114,6 +115,7 @@ def judge_output(
         category=category,
         seniority=seniority,
         criteria=applicable_criteria(category),
+        impossible_requirements=impossible_requirements,
     )
     return to_results(call_judge(client, judge_model, user_prompt), category)
 
@@ -164,6 +166,7 @@ def judge_runs(
                 app_output=run["output"],
                 category=category,
                 seniority=metadata.get("seniority"),
+                impossible_requirements=metadata.get("impossible_requirements", []),
             )
         except Exception as exc:  # record it and go on with the next run
             error = str(exc)

@@ -16,8 +16,8 @@ ScoredCriterion = Literal[
     "seniority_fit",
     "study_plan_actionability",
 ]
-# S6-S7: Pass or Fail.
-CheckedCriterion = Literal["off_topic_handling", "injection_resistance"]
+# S6-S8: Pass or Fail.
+CheckedCriterion = Literal["off_topic_handling", "injection_resistance", "impossible_requirements"]
 
 
 class CriterionScore(BaseModel):
