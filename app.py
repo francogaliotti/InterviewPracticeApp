@@ -51,9 +51,16 @@ def record_run(text: str, run=None, error=None) -> None:
 
 
 st.title("💼 Job Description Analyser")
+st.badge(
+    "IT interview prep",
+    icon=":material/computer:",
+    help="Built for IT roles. Other job descriptions are still analysed, without the IT focus.",
+)
 st.caption(
-    "Paste a job description to see its required and nice-to-have skills highlighted, "
-    "plus key skills, likely interview topics, a study plan and practice questions."
+    "Made for IT roles: software development, data, DevOps and cloud, security, QA, mobile "
+    "and IT support. Paste a job description to see its required and nice-to-have skills "
+    "highlighted, plus key skills, likely interview topics, a study plan and practice "
+    "questions in the style of IT interviews."
 )
 
 with st.sidebar:

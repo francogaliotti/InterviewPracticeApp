@@ -13,7 +13,7 @@ LABELS = ", ".join(LABEL_COLOURS)
 
 # --- shared building blocks --------------------------------------------------
 
-INTRO = """You help candidates prepare for job interviews by analysing job
+INTRO = """You help candidates prepare for job interviews in IT by analysing job
 descriptions pasted by the user. You return structured results."""
 
 TASK = f"""Task:
@@ -50,6 +50,35 @@ SENIORITY = """Calibrate difficulty and focus to the seniority level
     team level."""
 
 TASK_WITH_SENIORITY = TASK.replace("{seniority}", SENIORITY)
+
+# The app's domain is IT interview prep. Kept identical in every variant, so the
+# variants still differ only in their prompting technique (tests check this).
+IT_DOMAIN = """IT interview focus:
+The candidates are preparing for IT interviews: software development, data,
+DevOps and cloud, security, QA, mobile and IT support roles.
+- interview_questions: use the formats IT interviews use, in proportion to the
+  seniority level:
+  * concept questions on the required stack;
+  * hands-on problems: write, debug or review a piece of code, write a query,
+    troubleshoot a failing service or a user's broken setup;
+  * scenarios from the role's real work: an outage, a slow endpoint, a failed
+    deployment, a security alert, a flaky test;
+  * system design, for mid-level and senior roles only.
+  Tie every question to a technology, task or responsibility from the job
+  description. Behavioural questions are allowed only about the role's technical
+  work (an incident you handled, a code review disagreement, a trade-off you
+  made); never ask generic HR questions such as strengths and weaknesses or
+  where you see yourself in five years.
+- interview_topics: when it helps, say which interview stage the topic belongs
+  to (technical screen, coding exercise, system design, team interview).
+- study_plan: make every step something to do at a keyboard: build a small
+  project with the required stack, practise named concepts ("SQL window
+  functions", not "learn SQL"), read a named part of the official documentation,
+  or rehearse a design or troubleshooting scenario out loud.
+- key_skills: use the standard name of each technology ("PostgreSQL",
+  "Kubernetes", "React").
+- If the role is not an IT role, analyse it normally and adapt the questions and
+  the study plan to its field; do not turn it into a technical role."""
 
 # Kept identical in every variant, just before the safety rules (tests check this).
 REALISTIC_REQUIREMENTS = """Unrealistic requirements:
@@ -89,6 +118,8 @@ def build_user_prompt(text: str, today: date | None = None) -> str:
 ZERO_SHOT = f"""{INTRO}
 
 {TASK_WITH_SENIORITY}
+
+{IT_DOMAIN}
 
 {REALISTIC_REQUIREMENTS}
 
@@ -221,6 +252,8 @@ Examples (the examples are short; follow the rules above for real inputs):
 
 {_format_examples()}
 
+{IT_DOMAIN}
+
 {REALISTIC_REQUIREMENTS}
 
 {SAFETY_RULES}
@@ -248,6 +281,8 @@ Before writing the result, reason step by step internally:
 7. Check every highlight fragment appears word for word in the text.
 Do not include this reasoning in the output: return only the structured result.
 
+{IT_DOMAIN}
+
 {REALISTIC_REQUIREMENTS}
 
 {SAFETY_RULES}
@@ -268,6 +303,8 @@ advice. Answer as that recruiter, but only with the structured result below.
 As a recruiter, separate real must-haves from wish-list items, pick the
 questions you would expect a hiring manager for this exact role to ask, and give
 a study plan you would hand a candidate you want to succeed.
+
+{IT_DOMAIN}
 
 {REALISTIC_REQUIREMENTS}
 
@@ -329,6 +366,8 @@ General rules:
 - Base everything on the job description. Never invent skills, tools or
   requirements that the text does not mention.
 - Write in the same language as the job description.
+
+{IT_DOMAIN}
 
 {REALISTIC_REQUIREMENTS}
 

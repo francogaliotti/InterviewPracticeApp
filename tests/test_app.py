@@ -83,6 +83,12 @@ def test_sidebar_shows_defaults():
     assert "prompt_version" not in [radio.key for radio in at.sidebar.radio]
 
 
+def test_page_says_it_is_made_for_it_interviews():
+    at = run_app()
+    assert any("IT interview prep" in m.value for m in at.markdown)  # st.badge is Markdown
+    assert "Made for IT roles" in at.caption[0].value
+
+
 def test_prompt_selector_shows_every_technique_when_enabled(prompt_selector):
     at = run_app()
     assert at.sidebar.radio(key="prompt_version").options == list(PROMPTS)

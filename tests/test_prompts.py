@@ -9,6 +9,7 @@ from src.highlight import build_segments
 from src.prompts import (
     DEFAULT_PROMPT,
     FEW_SHOT_EXAMPLES,
+    IT_DOMAIN,
     PROMPT_DESCRIPTIONS,
     PROMPTS,
     REALISTIC_REQUIREMENTS,
@@ -64,6 +65,21 @@ def test_user_prompt_wraps_text_in_delimiters():
 def test_user_prompt_gives_today_outside_the_delimiters():
     prompt = build_user_prompt("hello", today=date(2026, 12, 13))
     assert prompt == "Today's date: 2026-12-13\n\n<user_text>\nhello\n</user_text>"
+
+
+@pytest.mark.parametrize("version", EXPECTED_VERSIONS)
+def test_every_variant_has_the_it_focus_before_the_shared_rules(version):
+    prompt = PROMPTS[version]
+    assert IT_DOMAIN in prompt
+    assert prompt.index(IT_DOMAIN) < prompt.index(REALISTIC_REQUIREMENTS)
+
+
+def test_it_focus_covers_questions_study_plan_and_non_it_roles():
+    focus = " ".join(IT_DOMAIN.split())
+    assert "system design, for mid-level and senior roles only" in focus
+    assert "never ask generic HR questions" in focus
+    assert "something to do at a keyboard" in focus
+    assert "If the role is not an IT role, analyse it normally" in focus
 
 
 @pytest.mark.parametrize("version", EXPECTED_VERSIONS)
