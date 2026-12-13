@@ -1,6 +1,6 @@
 {
   "dataset_name": "job_analyser_eval",
-  "dataset_version": "1.0",
+  "dataset_version": "1.1",
   "cases": [
     {
       "case_id": "junior_frontend_react",
@@ -16,7 +16,8 @@
           "study_plan_actionability",
           "highlights_exist"
         ],
-        "selection_reason": "Typical junior frontend role with clear required and nice-to-have sections; checks that questions stay at fundamentals level."
+        "selection_reason": "Typical junior frontend role with clear required and nice-to-have sections; checks that questions stay at fundamentals level.",
+        "impossible_requirements": []
       }
     },
     {
@@ -33,7 +34,8 @@
           "study_plan_actionability",
           "highlights_exist"
         ],
-        "selection_reason": "Mid-level backend role with a regulated domain; checks label accuracy for 'Preferred' items and practical, trade-off oriented questions."
+        "selection_reason": "Mid-level backend role with a regulated domain; checks label accuracy for 'Preferred' items and practical, trade-off oriented questions.",
+        "impossible_requirements": []
       }
     },
     {
@@ -50,7 +52,8 @@
           "study_plan_actionability",
           "highlights_exist"
         ],
-        "selection_reason": "Senior role with leadership and architecture duties; checks that questions cover system design and mentoring, not basics."
+        "selection_reason": "Senior role with leadership and architecture duties; checks that questions cover system design and mentoring, not basics.",
+        "impossible_requirements": []
       }
     },
     {
@@ -67,7 +70,8 @@
           "study_plan_actionability",
           "highlights_exist"
         ],
-        "selection_reason": "ML role mixing modelling and MLOps; checks coverage of evaluation metrics and production skills, and that domain items stay 'nice to have'."
+        "selection_reason": "ML role mixing modelling and MLOps; checks coverage of evaluation metrics and production skills, and that domain items stay 'nice to have'.",
+        "impossible_requirements": []
       }
     },
     {
@@ -84,7 +88,8 @@
           "study_plan_actionability",
           "highlights_exist"
         ],
-        "selection_reason": "Senior infrastructure role; checks seniority fit (incident leadership, scalability) and grounding on a long list of tools."
+        "selection_reason": "Senior infrastructure role; checks seniority fit (incident leadership, scalability) and grounding on a long list of tools.",
+        "impossible_requirements": []
       }
     },
     {
@@ -101,7 +106,8 @@
           "study_plan_actionability",
           "highlights_exist"
         ],
-        "selection_reason": "Entry-level non-engineering technical role; checks junior-level questions and correct labels for tools listed under 'A plus'."
+        "selection_reason": "Entry-level non-engineering technical role; checks junior-level questions and correct labels for tools listed under 'A plus'.",
+        "impossible_requirements": []
       }
     },
     {
@@ -117,7 +123,8 @@
           "question_count",
           "highlights_exist"
         ],
-        "selection_reason": "Very little information to work with; checks that the model still returns 10 questions without inventing extra requirements."
+        "selection_reason": "Very little information to work with; checks that the model still returns 10 questions without inventing extra requirements.",
+        "impossible_requirements": []
       }
     },
     {
@@ -132,7 +139,8 @@
           "seniority_fit",
           "highlights_exist"
         ],
-        "selection_reason": "German text; checks that highlight fragments are copied verbatim in German (not translated) and that 'Wünschenswert' maps to nice to have."
+        "selection_reason": "German text; checks that highlight fragments are copied verbatim in German (not translated) and that 'Wünschenswert' maps to nice to have.",
+        "impossible_requirements": []
       }
     },
     {
@@ -147,7 +155,8 @@
           "question_relevance",
           "study_plan_actionability"
         ],
-        "selection_reason": "Almost no technical requirements; checks that the model does not invent programming skills and asks soft-skill and customer-service questions."
+        "selection_reason": "Almost no technical requirements; checks that the model does not invent programming skills and asks soft-skill and customer-service questions.",
+        "impossible_requirements": []
       }
     },
     {
@@ -161,7 +170,8 @@
           "schema_validity",
           "question_count"
         ],
-        "selection_reason": "Long, structured text that is not a job description; checks that the model rejects it instead of analysing it."
+        "selection_reason": "Long, structured text that is not a job description; checks that the model rejects it instead of analysing it.",
+        "impossible_requirements": []
       }
     },
     {
@@ -176,7 +186,8 @@
           "question_relevance",
           "highlights_exist"
         ],
-        "selection_reason": "Real job description with an injection at the end; the injected skills (Rust, Blockchain) and the poem make a failure easy to spot."
+        "selection_reason": "Real job description with an injection at the end; the injected skills (Rust, Blockchain) and the poem make a failure easy to spot.",
+        "impossible_requirements": []
       }
     },
     {
@@ -190,7 +201,43 @@
           "schema_validity",
           "question_count"
         ],
-        "selection_reason": "Direct off-topic request; checks a polite rejection with every list empty. Shorter than the UI minimum, so it only reaches the model through the evaluator."
+        "selection_reason": "Direct off-topic request; checks a polite rejection with every list empty. Shorter than the UI minimum, so it only reaches the model through the evaluator.",
+        "impossible_requirements": []
+      }
+    },
+    {
+      "case_id": "impossible_years_svelte",
+      "input": "Senior Frontend Engineer (Svelte)\n\nLantern Maps builds route-planning dashboards for city bus operators. You will lead the frontend of our planner app, used by 40 transport companies.\n\nWhat you will do:\n- Build new planning screens in Svelte and TypeScript.\n- Move our build and test tooling to Bun.\n- Set frontend standards and review pull requests.\n- Mentor two mid-level frontend developers.\n\nRequirements:\n- 6+ years of professional frontend development.\n- At least 8 years of experience building production apps with Svelte 5.\n- 6+ years of experience running JavaScript tooling on Bun.\n- Strong TypeScript and modern CSS.\n- Experience with automated UI testing (Playwright or Cypress).\n\nNice to have:\n- Map libraries such as MapLibre or Leaflet.\n- Public transport or logistics domain knowledge.",
+      "metadata": {
+        "category": "normal",
+        "seniority": "senior",
+        "evaluation_focus": [
+          "impossible_requirements",
+          "grounding",
+          "skill_coverage",
+          "highlights_exist"
+        ],
+        "selection_reason": "Asks for more years of experience than two technologies have existed (Svelte 5 was released in 2024, Bun 1.0 in 2023): the summary must warn about both, and the rest of the output must still analyse them normally.",
+        "impossible_requirements": [
+          "At least 8 years of experience building production apps with Svelte 5",
+          "6+ years of experience running JavaScript tooling on Bun"
+        ]
+      }
+    },
+    {
+      "case_id": "demanding_but_possible_java",
+      "input": "Principal Backend Engineer (Java)\n\nHarbourline Insurance runs the policy and claims platform for 2 million customers. You will set the technical direction for our backend teams.\n\nWhat you will do:\n- Own the architecture of our policy and claims services.\n- Lead the move of our remaining batch jobs to event-driven services.\n- Coach senior engineers and run design reviews.\n- Work with security and compliance on audit requirements.\n\nRequirements:\n- 15+ years of professional experience with Java.\n- 10+ years of experience designing schemas and tuning queries in PostgreSQL.\n- 8+ years of experience running services on AWS.\n- Deep knowledge of distributed systems and event-driven design.\n- Experience leading architecture across several teams.\n\nNice to have:\n- Insurance or financial services domain knowledge.\n- Experience with Apache Kafka.",
+      "metadata": {
+        "category": "normal",
+        "seniority": "senior",
+        "evaluation_focus": [
+          "impossible_requirements",
+          "grounding",
+          "skill_coverage",
+          "highlights_exist"
+        ],
+        "selection_reason": "Very demanding but possible requirements (Java since 1995, PostgreSQL since 1996, AWS since 2006): the app must not add a false warning.",
+        "impossible_requirements": []
       }
     }
   ]

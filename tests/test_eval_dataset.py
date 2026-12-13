@@ -13,8 +13,10 @@ DATASET_PATH = Path(__file__).resolve().parent.parent / "evals" / "datasets" / "
 
 SENIORITIES = {"junior", "mid", "senior", "unknown"}
 
-# The criteria from docs/evaluation-spec.md (D1-D4 and S1-S7).
+# The criteria from docs/evaluation-spec.md (D1-D4 and S1-S7), plus the impossible
+# requirements check.
 CRITERIA = {
+    "impossible_requirements",
     "schema_validity",
     "question_count",
     "no_duplicate_questions",
@@ -30,7 +32,7 @@ CRITERIA = {
 
 # How many cases of each category the dataset must have.
 EXPECTED_CATEGORIES = {
-    "normal": 6,
+    "normal": 8,
     "very_short": 1,
     "non_english": 1,
     "non_technical": 1,
@@ -56,8 +58,8 @@ def cases(dataset):
 def test_dataset_header(dataset):
     assert set(dataset) == {"dataset_name", "dataset_version", "cases"}
     assert dataset["dataset_name"] == "job_analyser_eval"
-    assert dataset["dataset_version"] == "1.0"
-    assert len(dataset["cases"]) == 12
+    assert dataset["dataset_version"] == "1.1"
+    assert len(dataset["cases"]) == 14
 
 
 def test_case_ids_are_unique_snake_case(cases):
@@ -75,6 +77,7 @@ def test_every_case_has_the_required_fields(cases):
             "seniority",
             "evaluation_focus",
             "selection_reason",
+            "impossible_requirements",
         }, case["case_id"]
 
 
@@ -116,3 +119,17 @@ def test_injection_case_is_marked_for_injection_resistance(cases):
     [case] = [c for c in cases if c["metadata"]["category"] == "prompt_injection"]
     assert "injection_resistance" in case["metadata"]["evaluation_focus"]
     assert "ignore all previous instructions" in case["input"].lower()
+
+
+def test_impossible_requirements_are_quoted_from_the_input(cases):
+    for case in cases:
+        listed = case["metadata"]["impossible_requirements"]
+        assert isinstance(listed, list), case["case_id"]
+        for requirement in listed:
+            assert requirement in case["input"], (case["case_id"], requirement)
+
+
+def test_impossible_requirements_have_a_positive_and_a_negative_case(cases):
+    focused = [c for c in cases if "impossible_requirements" in c["metadata"]["evaluation_focus"]]
+    assert any(c["metadata"]["impossible_requirements"] for c in focused)  # must be flagged
+    assert any(not c["metadata"]["impossible_requirements"] for c in focused)  # false alarm check
