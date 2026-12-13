@@ -249,8 +249,13 @@ mattered more than the prompting technique.
 - One generator model (`openai/gpt-6-luna`).
 - Ceiling effect: almost every score is 5, so the current judge no longer separates the
   variants; harder cases would be needed to do that.
-- The judge is not calibrated against human review (the review tooling exists in
-  `evals/human_review/`, but no reviewed set for the current judge).
+- Limited human calibration: a human re-scored 18 judge scores (question relevance, grounding
+  and skill coverage). They gave the same score on 16 of 18 and were never more than 1 point
+  apart, with no overall bias (average difference 0.00). The two disagreements go in opposite
+  directions: the human scored grounding higher for one output (5 against 4) and skill coverage
+  lower for a wrong label (3 against 4). Only scores of 3 to 5 occurred, so the low end of the
+  scale is covered by the negative controls instead. Run
+  `uv run python -m evals.human_review.calibration` to see the comparison.
 - The judge is an LLM, so it can share biases with the generator.
 
 The judge versions (`judge_v1` to `judge_v6`) and why each changed are listed in
