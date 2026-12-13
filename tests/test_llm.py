@@ -1,3 +1,4 @@
+from datetime import date
 from types import SimpleNamespace
 from typing import cast
 
@@ -151,7 +152,8 @@ def test_analyse_uses_default_prompt_when_no_version_given():
     analyse(as_openai(client), "text")
     messages = client.calls[0]["messages"]
     assert messages[0] == {"role": "system", "content": PROMPTS[DEFAULT_PROMPT]}
-    assert messages[1]["content"] == "<user_text>\ntext\n</user_text>"
+    today = date.today().isoformat()
+    assert messages[1]["content"] == f"Today's date: {today}\n\n<user_text>\ntext\n</user_text>"
 
 
 @pytest.mark.parametrize("version", list(PROMPTS))

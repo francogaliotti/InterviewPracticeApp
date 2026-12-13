@@ -1,6 +1,7 @@
 """All LLM calls go through this module."""
 
 from dataclasses import dataclass
+from datetime import date
 
 from openai import BadRequestError, LengthFinishReasonError, OpenAI
 
@@ -109,7 +110,7 @@ def analyse(
             max_tokens=settings.max_tokens,
             messages=[
                 {"role": "system", "content": PROMPTS[settings.prompt_version]},
-                {"role": "user", "content": build_user_prompt(text)},
+                {"role": "user", "content": build_user_prompt(text, today=date.today())},
             ],
             response_format=Analysis,
         )

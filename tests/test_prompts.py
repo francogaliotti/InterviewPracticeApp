@@ -1,5 +1,7 @@
 """Checks on the prompt variants. Pure Python: no API calls."""
 
+from datetime import date
+
 import pytest
 
 from src.config import LABEL_COLOURS, NUM_INTERVIEW_QUESTIONS
@@ -9,6 +11,7 @@ from src.prompts import (
     FEW_SHOT_EXAMPLES,
     PROMPT_DESCRIPTIONS,
     PROMPTS,
+    REALISTIC_REQUIREMENTS,
     SAFETY_RULES,
     build_user_prompt,
 )
@@ -56,6 +59,27 @@ def test_safety_rules_cover_the_defences():
 
 def test_user_prompt_wraps_text_in_delimiters():
     assert build_user_prompt("hello") == "<user_text>\nhello\n</user_text>"
+
+
+def test_user_prompt_gives_today_outside_the_delimiters():
+    prompt = build_user_prompt("hello", today=date(2026, 12, 13))
+    assert prompt == "Today's date: 2026-12-13\n\n<user_text>\nhello\n</user_text>"
+
+
+@pytest.mark.parametrize("version", EXPECTED_VERSIONS)
+def test_every_variant_checks_for_impossible_requirements(version):
+    prompt = PROMPTS[version]
+    assert REALISTIC_REQUIREMENTS in prompt
+    assert prompt.index(REALISTIC_REQUIREMENTS) < prompt.index(SAFETY_RULES)
+
+
+def test_impossible_requirement_rule_keeps_the_analysis_and_warns_in_the_summary():
+    rule = " ".join(REALISTIC_REQUIREMENTS.split())
+    assert "Today's date is given before the <user_text> tags" in rule
+    assert "still highlight and analyse it as written" in rule
+    assert "add one sentence at the end of the summary" in rule
+    assert "Show the warning only in the summary" in rule
+    assert "not ones that are just demanding" in rule
 
 
 def test_role_based_prompt_uses_a_recruiter_persona():
