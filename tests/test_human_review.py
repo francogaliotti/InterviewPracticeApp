@@ -1,255 +1,138 @@
-"""Tests for evals/human_review/ with small fake data. No LLM calls."""
+"""Tests for the human review set and the judge-vs-human score comparison."""
 
 import csv
 
 import pytest
 
+from evals.human_review import build_review_set, calibration
 from evals.human_review.build_review_set import (
     COLUMNS,
+    REVIEW_CRITERIA,
     build_rows,
     has_human_answers,
     output_excerpt,
-    write_csv,
+    spread,
 )
-from evals.human_review.calibration import (
-    calibrate,
-    format_report,
-    main,
-    normalise_human_result,
-    rejudge_rows,
-)
+from evals.human_review.calibration import format_report, reviewed_rows
 
 OUTPUT = {
-    "is_valid_input": True,
-    "summary": "A senior SRE role.",
-    "highlights": [{"fragment": "Kubernetes", "label": "required"}],
-    "key_skills": ["Kubernetes", "Terraform"],
-    "interview_topics": [{"topic": "Incidents", "why": "The role leads incidents."}],
-    "study_plan": [],
-    "interview_questions": [
-        {"question": "How do you run a postmortem?", "topic": "Incidents"},
-        {"question": "Why Terraform?", "topic": "Terraform"},
-    ],
+    "summary": "A backend role.",
+    "highlights": [{"fragment": "Python", "label": "required"}],
+    "key_skills": ["Python"],
+    "interview_topics": [{"topic": "APIs", "why": "It builds APIs."}],
+    "interview_questions": [{"question": "How do you design a REST API?", "topic": "APIs"}],
 }
 
-VARIANTS = ["zero_shot", "few_shot", "chain_of_thought", "role_based", "custom"]
-CASES = ["case_a", "case_b", "case_c"]
 
-
-def judgement(run_id, case_id, variant, results):
-    evaluations = {
-        name: {"result": result, "reason": f"{name} is {result}"}
-        for name, result in results.items()
-    }
-    return {
-        "run_id": run_id,
-        "case_id": case_id,
-        "prompt_version": variant,
-        "judge_prompt_version": "judge_v2",
-        "evaluations": evaluations,
-    }
-
-
-def fake_data(fail_question_relevance=("case_a", "custom")):
-    """15 judged runs (3 cases × 5 variants); everything passes except one run."""
-    judgements, runs = [], {}
-    for case_id in CASES:
-        for variant in VARIANTS:
-            run_id = f"{case_id}-{variant}"
-            failing = (case_id, variant) == fail_question_relevance
-            judgements.append(
-                judgement(
-                    run_id,
-                    case_id,
-                    variant,
-                    {
-                        "grounding": "Pass",
-                        "skill_coverage": "Pass",
-                        "question_relevance": "Fail" if failing else "Pass",
-                        "off_topic_handling": "N/A",
-                    },
-                )
-            )
-            runs[run_id] = {"run_id": run_id, "input": f"Job text {case_id}", "output": OUTPUT}
+def fake_data(n=10):
+    """``n`` judged runs whose scores go 1, 2, 3, 4, 5, 1, 2, ..."""
+    judgements, runs = {}, {}
+    for i in range(n):
+        run_id = f"r{i}"
+        score = i % 5 + 1
+        judgements[run_id] = {
+            name: {"score": score, "reason": f"reason {score}"} for name in REVIEW_CRITERIA
+        }
+        runs[run_id] = {
+            "run_id": run_id,
+            "case_id": f"case_{i}",
+            "prompt_version": "zero_shot",
+            "input": "Backend developer. Python required.",
+            "output": OUTPUT,
+        }
     return judgements, runs
 
 
-# --- building the review set ----------------------------------------------------
-
-
 def test_excerpts_show_the_evidence_for_each_criterion():
-    questions = output_excerpt(OUTPUT, "question_relevance")
-    assert "1. How do you run a postmortem? [topic: Incidents]" in questions
-    assert "2. Why Terraform? [topic: Terraform]" in questions
-    assert "KEY SKILLS" not in questions
-
+    assert "1. How do you design a REST API?" in output_excerpt(OUTPUT, "question_relevance")
     coverage = output_excerpt(OUTPUT, "skill_coverage")
-    assert "- Terraform" in coverage and '- "Kubernetes" [required]' in coverage
-    assert "SUMMARY" not in coverage
-
+    assert '"Python" [required]' in coverage and "SUMMARY" not in coverage
     grounding = output_excerpt(OUTPUT, "grounding")
-    assert "A senior SRE role." in grounding
-    assert "- Incidents: The role leads incidents." in grounding
-    assert '- "Kubernetes" [required]' in grounding
+    assert "SUMMARY:" in grounding and "- APIs: It builds APIs." in grounding
 
 
-def test_every_fail_plus_two_passes_per_criterion_from_different_variants():
+def test_spread_picks_evenly_from_lowest_to_highest():
+    assert spread(list(range(11)), 6) == [0, 2, 4, 6, 8, 10]
+    assert spread([1, 2], 6) == [1, 2]
+
+
+def test_rows_cover_the_judge_scores_from_low_to_high():
     judgements, runs = fake_data()
     rows = build_rows(judgements, runs)
-
-    by_criterion = {
-        c: [r for r in rows if r["criterion"] == c]
-        for c in ("question_relevance", "grounding", "skill_coverage")
-    }
-    relevance = by_criterion["question_relevance"]
-    assert [r["judge_result"] for r in relevance].count("Fail") == 1
-    for criterion, items in by_criterion.items():
-        passes = [r for r in items if r["judge_result"] == "Pass"]
-        assert len(passes) == 2, criterion
-        assert passes[0]["prompt_version"] != passes[1]["prompt_version"]
-    # Passes for a failing criterion prefer the case that failed under another variant.
-    assert any(r["case_id"] == "case_a" for r in relevance if r["judge_result"] == "Pass")
-    assert len(rows) == 1 + 2 * 3
-    assert all(r["criterion"] != "off_topic_handling" for r in rows)
+    assert len(rows) == 6 * len(REVIEW_CRITERIA)
+    first = [row["judge_score"] for row in rows if row["criterion"] == "question_relevance"]
+    assert first[0] == 1 and first[-1] == 5 and first == sorted(first)
+    assert set(rows[0]) == set(COLUMNS)
+    assert rows[0]["human_score"] == "" and rows[0]["human_reason"] == ""
 
 
-def test_rows_have_all_columns_and_empty_human_fields():
-    judgements, runs = fake_data()
-    rows = build_rows(judgements, runs)
-    fail = next(r for r in rows if r["judge_result"] == "Fail")
-    assert list(fail) == COLUMNS
-    assert fail["run_id"] == "case_a-custom"
-    assert fail["judge_reason"] == "question_relevance is Fail"
-    assert fail["job_description"] == "Job text case_a"
-    assert fail["app_output"].startswith("INTERVIEW QUESTIONS:")
-    assert fail["human_result"] == "" and fail["human_reason"] == ""
-
-
-def test_same_seed_gives_the_same_rows():
-    judgements, runs = fake_data()
-    assert build_rows(judgements, runs, seed=7) == build_rows(judgements, runs, seed=7)
-
-
-def test_csv_round_trip_keeps_multiline_cells_and_detects_answers(tmp_path):
-    judgements, runs = fake_data()
-    rows = build_rows(judgements, runs)
-    path = tmp_path / "review.csv"
-    write_csv(rows, path)
-    with path.open(encoding="utf-8", newline="") as file:
-        assert list(csv.DictReader(file)) == rows
-    assert not has_human_answers(path)
-
-    rows[0]["human_result"] = "Pass"
-    write_csv(rows, path)
-    assert has_human_answers(path)
-
-
-# --- calibration ----------------------------------------------------------------
-
-
-def review_row(criterion, judge, human, reason="", case_id="case_a", variant="custom"):
-    return {
-        "run_id": f"{case_id}-{variant}-{criterion}",
-        "case_id": case_id,
-        "prompt_version": variant,
-        "criterion": criterion,
-        "judge_result": judge,
-        "judge_reason": f"judge thinks {judge}",
-        "human_result": human,
-        "human_reason": reason,
-    }
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [("Pass", "Pass"), (" fail ", "Fail"), ("P", "Pass"), ("f", "Fail"), ("", None), ("  ", None)],
-)
-def test_human_results_are_normalised(value, expected):
-    assert normalise_human_result(value) == expected
-
-
-def test_unknown_human_result_is_rejected():
-    with pytest.raises(ValueError):
-        normalise_human_result("maybe")
-
-
-def test_agreement_false_passes_and_false_fails():
-    rows = [
-        review_row("question_relevance", "Fail", "Fail"),
-        review_row("question_relevance", "Fail", "Pass", "Behavioural questions are fine"),
-        review_row("question_relevance", "Pass", "Pass"),
-        review_row("question_relevance", "Pass", "", ""),  # not reviewed yet
-        review_row("grounding", "Pass", "Fail", "Invents Rust"),
+def review(*rows):
+    base = {"run_id": "r1abcdefgh", "case_id": "case_a", "prompt_version": "custom"}
+    return [
+        {
+            **base,
+            "criterion": c,
+            "judge_score": str(j),
+            "judge_reason": "judge says",
+            "human_score": str(h),
+            "human_reason": "human says",
+        }
+        for c, j, h in rows
     ]
-    stats, pending, problems = calibrate(rows)
-
-    assert problems == []
-    assert pending == 1
-    relevance = stats["question_relevance"]
-    assert relevance.reviewed == 3
-    assert relevance.agreements == 2
-    assert relevance.false_fails == 1 and relevance.false_passes == 0
-    assert stats["grounding"].false_passes == 1
-    assert stats["grounding"].agreement_rate == 0
-
-    report = format_report(stats, pending)
-    assert "67% (2/3)" in report
-    assert "1/2 judge Fails" in report  # 2 judge Fails reviewed, 1 of them wrong
-    assert "1 row(s) have no human_result yet" in report
-    assert "Disagreements (2):" in report
-    assert "false fail" in report and "false pass" in report
-    assert "human Pass: Behavioural questions are fine" in report
-    assert "judge Pass: judge thinks Pass" in report
 
 
-def test_main_handles_bad_values_and_empty_review(tmp_path, capsys):
+def test_report_shows_agreement_and_big_differences():
+    rows = review(
+        ("grounding", 5, 5),
+        ("grounding", 4, 3),
+        ("question_relevance", 5, 2),  # judge 3 points more lenient
+    )
+    report = format_report(reviewed_rows(rows))
+    assert "grounding           2         50%         100%      +0.50" in report
+    assert "question_relevance  1         0%          0%        +3.00" in report
+    assert "Differences of 2 points or more (1):" in report
+    assert "judge 5: judge says" in report and "human 2: human says" in report
+
+
+def test_empty_human_scores_are_skipped_and_bad_values_rejected():
+    rows = review(("grounding", 5, ""), ("grounding", 4, 4))
+    assert len(reviewed_rows(rows)) == 1
+    with pytest.raises(ValueError, match="line 2"):
+        reviewed_rows(review(("grounding", 5, "Pass")))
+
+
+def test_csv_round_trip_and_main(tmp_path, monkeypatch, capsys):
     path = tmp_path / "review.csv"
-    columns = list(review_row("grounding", "Pass", "Pass"))
-
-    def write(rows):
-        with path.open("w", encoding="utf-8", newline="") as file:
-            writer = csv.DictWriter(file, fieldnames=columns)
-            writer.writeheader()
-            writer.writerows(rows)
-
-    write([review_row("grounding", "Pass", "")])
-    assert main(["--review", str(path)]) == 0
+    monkeypatch.setattr(calibration, "TEMPLATE_PATH", path)
+    judgements, runs = fake_data()
+    rows = build_rows(judgements, runs)
+    with path.open("w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    assert not has_human_answers(path)
+    assert calibration.main() == 0
     assert "No rows reviewed yet" in capsys.readouterr().out
 
-    write([review_row("grounding", "Pass", "yes")])
-    assert main(["--review", str(path)]) == 2
-    assert "line 2" in capsys.readouterr().err
+    saved = list(csv.DictReader(path.open()))
+    saved[0]["human_score"] = "1"
+    with path.open("w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(saved)
+    assert has_human_answers(path)
+    assert calibration.main() == 0
+    assert "Judge vs human scores" in capsys.readouterr().out
 
-    write([review_row("grounding", "Pass", "Pass")])
-    assert main(["--review", str(path)]) == 0
-    assert "100% (1/1)" in capsys.readouterr().out
 
-
-def test_rows_can_be_rejudged_with_another_judge_version():
-    rows = [
-        review_row("question_relevance", "Fail", "Pass", case_id="a"),
-        review_row("skill_coverage", "Fail", "Pass", case_id="b"),
-        review_row("skill_coverage", "Pass", "Fail", case_id="c"),
-        review_row("grounding", "Fail", "Pass", case_id="missing"),
-    ]
-
-    def evaluations(**results):
-        return {name: {"result": r, "reason": f"v3 {name}"} for name, r in results.items()}
-
-    judgements = {
-        rows[0]["run_id"]: evaluations(question_relevance="Pass"),
-        rows[1]["run_id"]: evaluations(skill_coverage="Pass", label_accuracy="Pass"),
-        rows[2]["run_id"]: evaluations(skill_coverage="Pass", label_accuracy="Fail"),
-    }
-    updated, missing = rejudge_rows(rows, judgements, "judge_v3")
-
-    assert [r["judge_result"] for r in updated] == ["Pass", "Pass", "Fail"]
-    assert updated[0]["judge_reason"] == "v3 question_relevance"
-    # The old skill_coverage answer is compared with v3 skill_coverage AND label_accuracy.
-    assert "label_accuracy Fail: v3 label_accuracy" in updated[2]["judge_reason"]
-    assert all(r["judge_prompt_version"] == "judge_v3" for r in updated)
-    assert missing == ["missing × custom · grounding"]
-
-    stats, _, _ = calibrate(updated)
-    assert stats["question_relevance"].agreements == 1
-    assert stats["skill_coverage"].agreements == 2
+def test_old_review_files_are_detected(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "old.csv"
+    path.write_text(
+        "run_id,criterion,judge_result,human_result,human_reason\nr1,grounding,Pass,Fail,x\n"
+    )
+    monkeypatch.setattr(calibration, "TEMPLATE_PATH", path)
+    assert calibration.main() == 2
+    assert "older judge" in capsys.readouterr().err
+    assert has_human_answers(path)  # so build_review_set will not overwrite it without --force
+    monkeypatch.setattr(build_review_set, "TEMPLATE_PATH", path)
+    assert build_review_set.main([]) == 2
