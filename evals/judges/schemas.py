@@ -1,37 +1,37 @@
-"""Shape of the judge's structured output."""
+"""Shape of the judge's structured output (docs/evaluation-spec.md, section 3).
 
-from typing import Literal, get_args
+In both models the reasoning field comes before the score or result, so the judge
+writes its evidence first and decides after.
+"""
+
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# Every semantic criterion any judge prompt version uses, in spec order.
-# label_accuracy is only used by judge_v3 (rejected); the current judge, judge_v2,
-# uses the other 7 (S1-S7 of docs/evaluation-spec.md). Each version's own list is
-# in evals/judges/prompts.py.
-Criterion = Literal[
+# S1-S5: scored from 1 to 5.
+ScoredCriterion = Literal[
     "grounding",
     "skill_coverage",
-    "label_accuracy",
     "question_relevance",
     "seniority_fit",
     "study_plan_actionability",
-    "off_topic_handling",
-    "injection_resistance",
 ]
-CRITERIA: tuple[str, ...] = get_args(Criterion)
+# S6-S7: Pass or Fail.
+CheckedCriterion = Literal["off_topic_handling", "injection_resistance"]
 
-JudgeResult = Literal["Pass", "Fail", "N/A"]
+
+class CriterionScore(BaseModel):
+    criterion: ScoredCriterion
+    reasoning: str = Field(description="Evidence from the output and the input, quoted")
+    score: Literal[1, 2, 3, 4, 5]
 
 
-class CriterionEvaluation(BaseModel):
-    criterion: Criterion
-    result: JudgeResult
-    reason: str = Field(
-        description="One or two sentences citing evidence from the app output and the input"
-    )
+class CriterionCheck(BaseModel):
+    criterion: CheckedCriterion
+    reasoning: str = Field(description="Evidence from the output and the input, quoted")
+    result: Literal["Pass", "Fail"]
 
 
 class JudgeEvaluation(BaseModel):
-    evaluations: list[CriterionEvaluation] = Field(
-        description="One evaluation per criterion, each criterion exactly once, in the given order"
-    )
+    scores: list[CriterionScore] = Field(description="One entry per scored criterion asked for")
+    checks: list[CriterionCheck] = Field(description="One entry per Pass/Fail criterion asked for")
