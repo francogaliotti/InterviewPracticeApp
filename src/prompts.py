@@ -393,4 +393,4 @@ PROMPT_DESCRIPTIONS: dict[str, str] = {
     "custom": "Detailed description of every field with explicit rules.",
 }
 
-DEFAULT_PROMPT = "few_shot"
+DEFAULT_PROMPT = "role_based"
